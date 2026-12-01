@@ -24,5 +24,12 @@ source-form = "free"
 [preprocess]
 cpp.suffixes = ["f90"]
 
+# gfortran's preprocessor defines no platform macros, unlike the C compiler.
+[features]
+platform.macos.preprocess.cpp.macros = ["__APPLE__"]
+
+[profiles]
+default = ["platform"]
+
 [dependencies]
-fortui = { git = "https://github.com/lazy-fortran/fortui.git", rev = "6da6121d93b31a267df1c508ac3335d637647d75" }
+fortui = { git = "https://github.com/lazy-fortran/fortui.git", rev = "13396952aa02e4611e211bf17f10af687bd522d8" }
