@@ -5,7 +5,7 @@ the speed of Sublime Text, the breadth of VS Code through extensions, and the
 reach of Vim, because one Fortran program runs in a desktop window, in a
 terminal over ssh and in the browser. It is built on
 [FortUI](https://github.com/lazy-fortran/fortui) and shares its editor core with
-[FortShell](https://github.com/lazy-fortran/fortshell). Extensions, proposals and
+[FortShell](https://github.com/lazy-fortran/fortshell), a notebook shell on FortUI. Extensions, proposals and
 AI agents come from the shared library
 [forthost](https://github.com/lazy-fortran/forthost).
 
@@ -20,7 +20,7 @@ AI agents come from the shared library
 | Search in a project of 100 000 files | parallel, first hits within 200 ms |
 
 Each target becomes a timed test once its milestone in [PLAN.md](PLAN.md)
-lands. `FORTEDIT_TIMING=1` will print the startup timings.
+lands.
 
 ## Principles
 
@@ -92,21 +92,22 @@ version.
 | ssh session, also inside tmux attached over ssh | Edits in the terminal |
 | No display | Edits in the terminal |
 | No terminal ("Open with" on the desktop) | The window |
-| `--gui` or `--tty` | As requested |
+| `-g`/`--gui` or `-t`/`--tty` | As requested |
 
 A tmux server started on the desktop keeps the desktop's `DISPLAY` in its
 panes, so `fed` asks tmux whether the client attached last came over ssh
-(`SSH_CONNECTION` in the session environment). The window listens on a named
-pipe per user and display, through which a later `fed` hands over its files.
-Closing the window keeps unsaved buffers, which return at the next start.
+(`SSH_CONNECTION` in the session environment) or without a display. The window
+listens on a named pipe per user and display, through which a later `fed` hands
+over its files.
 
 ### Commands and keys
 
-The default key map follows the conventions shared by Sublime Text and VS Code
-(Ctrl+P opens files, Ctrl+Shift+P runs commands, Ctrl+D adds the next match to
-the selection), with Cmd for Ctrl on macOS. Key maps are TOML files that bind
-key chords to command ids, and later files override earlier ones in this order:
-defaults, extensions, user, project.
+The default key map follows the conventions shared by Sublime Text and VS Code,
+with Cmd for Ctrl on macOS. Planned for M1: Ctrl+P opens files, Ctrl+Shift+P
+runs commands, Ctrl+D adds the next match to the selection, and key maps are
+TOML files that bind key chords to command ids, later files overriding earlier
+ones in this order: defaults, extensions, user, project. The first version
+binds its keys in code (README.md).
 
 ### Syntax
 

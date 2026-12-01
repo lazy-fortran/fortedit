@@ -1,9 +1,9 @@
 # fortedit
 
 A source editor written in Fortran on [FortUI](https://github.com/lazy-fortran/fortui).
-It opens a file or a project folder and is driven from the keyboard. The same
-program edits in a window on the desktop and inside a terminal. The core knows
-text, files and commands. Language support, previews and AI agents come as
+It opens files and is driven from the keyboard. A folder argument becomes the
+starting directory of Ctrl+O. The same program edits in a window on the desktop
+and inside a terminal. Language support, previews and AI agents will come as
 extensions through [forthost](https://github.com/lazy-fortran/forthost).
 
 The first version edits Markdown and plain text with highlighting.
@@ -27,14 +27,15 @@ opens the window. Closing the window keeps unsaved changes for the next start.
 |---|---|
 | Ctrl+S, Ctrl+Shift+S | save, save as |
 | Ctrl+O, Ctrl+N, Ctrl+W | open (Tab completes paths), new tab, close tab |
-| Ctrl+PageDown, Ctrl+PageUp, Alt+1..9 | next, previous, n-th tab |
+| Ctrl+PageDown, Ctrl+PageUp, Ctrl+Tab, Ctrl+Shift+Tab | next, previous tab (Ctrl also on macOS) |
+| Alt+1..9 (Cmd+1..9 on macOS) | n-th tab |
 | Ctrl+F, Ctrl+G | find (Enter next, Shift+Enter previous), go to line |
-| Ctrl+Z, Ctrl+Y | undo, redo |
+| Ctrl+Z, Ctrl+Y or Ctrl+Shift+Z | undo, redo |
 | Ctrl+X, Ctrl+C, Ctrl+V | cut, copy, paste (the whole line without a selection) |
 | Ctrl+A, Ctrl+L, Ctrl+D | select all, line, word |
 | Ctrl+Shift+K | delete line |
-| Ctrl+= , Ctrl+-, Ctrl+0 | text size in the window |
-| Ctrl+Q | quit |
+| Ctrl+=, Ctrl+-, Ctrl+0 | text size in the window |
+| Ctrl+Q | quit; in the terminal with unsaved changes, press again to discard them |
 
 ## Build and install
 
@@ -44,7 +45,8 @@ make test
 make install    # ~/.local/bin/fed, desktop entry or ~/Applications/fortedit.app
 ```
 
-At run time the window needs X11 (libxcb, opened at run time) and draws with
-Vulkan or on the CPU, or the native macOS window. The terminal needs nothing.
+On Linux the window needs X11 or XWayland (libxcb, loaded at run time) and
+draws with Vulkan, or on the CPU without it. On macOS it uses a native window.
+The terminal needs nothing.
 
 fortedit is MIT licensed ([LICENSE](LICENSE)).

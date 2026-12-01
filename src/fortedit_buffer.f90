@@ -169,7 +169,7 @@ contains
         character(*), intent(in) :: path
         logical, intent(out) :: ok
         character(len=:), allocatable :: text
-        integer :: u, ios, sz, k
+        integer :: u, ios, sz, k, n
         logical :: exists
         call buf_init(b)
         b%path = path
@@ -195,11 +195,9 @@ contains
         b%replaying = .false.
         if (b%crlf) then
             do k = 1, b%n
-                associate(s => b%lines(k)%s)
-                    if (len(s) > 0) then
-                        if (s(len(s):len(s)) == achar(13)) b%lines(k)%s = s(1:len(s) - 1)
-                    end if
-                end associate
+                n = len(b%lines(k)%s)
+                if (n == 0) cycle
+                if (b%lines(k)%s(n:n) == achar(13)) b%lines(k)%s = b%lines(k)%s(1:n - 1)
             end do
         end if
     end subroutine buf_load

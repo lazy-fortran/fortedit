@@ -14,7 +14,7 @@ module fortedit_launch
         character(len=8) :: forced = ""
         ! A terminal on standard input or output.
         logical :: tty = .false.
-        ! A display server this process could use (X11 or Wayland), or macOS.
+        ! An X11 display (also XWayland), or macOS.
         logical :: display = .false.
         ! This process runs in an ssh session.
         logical :: ssh = .false.
@@ -52,7 +52,8 @@ contains
 #ifdef __APPLE__
         f%display = .true.
 #else
-        f%display = len(sys_env("DISPLAY")) > 0 .or. len(sys_env("WAYLAND_DISPLAY")) > 0
+        ! The window speaks X11; Wayland desktops provide it through XWayland.
+        f%display = len(sys_env("DISPLAY")) > 0
 #endif
         f%ssh = len(sys_env("SSH_CONNECTION")) > 0 .or. len(sys_env("SSH_TTY")) > 0 .or. &
             len(sys_env("SSH_CLIENT")) > 0
@@ -118,8 +119,7 @@ contains
 #ifdef __APPLE__
         display = "aqua"
 #else
-        display = sys_env("WAYLAND_DISPLAY")
-        if (len(display) == 0) display = sys_env("DISPLAY")
+        display = sys_env("DISPLAY")
 #endif
         do k = 1, len(display)
             if (scan(display(k:k), "/: ") > 0) display(k:k) = "_"
