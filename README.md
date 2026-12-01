@@ -49,4 +49,16 @@ On Linux the window needs X11 or XWayland (libxcb, loaded at run time) and
 draws with Vulkan, or on the CPU without it. On macOS it uses a native window.
 The terminal needs nothing.
 
+## Browser
+
+[edit.sloppy.at](https://edit.sloppy.at/) runs the same editor in a browser,
+also on phones and tablets: tap the text for the keyboard, drag to scroll,
+and use the Save, Undo, Redo and Find buttons on the status line. Files live in
+the browser's local storage.
+
+```sh
+FORTUI_PATH=../fortui web/build.sh   # needs lfortran with its wasm runtime and emcc
+deploy/deploy.sh                     # publishes build/web
+```
+
 fortedit is MIT licensed ([LICENSE](LICENSE)).

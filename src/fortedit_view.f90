@@ -27,8 +27,9 @@ module fortedit_view
         integer :: cols = 0, rows = 0
         integer(int32), allocatable :: cp(:), fg(:), bg(:), attr(:)
         integer, allocatable :: row_line(:), row_seg(:)
-        ! Columns where each tab's label starts and ends on the tab bar.
-        integer, allocatable :: tab_from(:), tab_to(:)
+        ! Columns where each tab's label starts and ends on the tab bar, and
+        ! each button on the status line.
+        integer, allocatable :: tab_from(:), tab_to(:), button_from(:), button_to(:)
     end type grid_t
 
 contains
@@ -363,16 +364,16 @@ contains
         end if
     end subroutine order
 
-    subroutine draw_bar(g, row, left, right, p, tabs, active)
-        !! The status line on `row` (text left and right), or with `tabs` the
-        !! tab bar with tab `active` raised.
+    subroutine draw_bar(g, row, left, right, p, tabs, active, buttons)
+        !! The status line on `row` (text left and right, then `buttons` at the
+        !! right edge), or with `tabs` the tab bar with tab `active` raised.
         type(grid_t), intent(inout) :: g
         integer, intent(in) :: row
         character(*), intent(in) :: left, right
         type(palette_t), intent(in) :: p
-        character(*), intent(in), optional :: tabs(:)
+        character(*), intent(in), optional :: tabs(:), buttons(:)
         integer, intent(in), optional :: active
-        integer :: k, col, wl
+        integer :: k, col, wl, wb
         if (present(tabs)) then
             call fill_row(g, row, p%tab_bg, p%tab_fg)
             if (allocated(g%tab_from)) deallocate(g%tab_from, g%tab_to)
@@ -396,9 +397,27 @@ contains
             return
         end if
         call fill_row(g, row, p%bar_bg, p%bar_fg)
+        wb = 0
+        if (allocated(g%button_from)) deallocate(g%button_from, g%button_to)
+        if (present(buttons)) then
+            allocate(g%button_from(size(buttons)), g%button_to(size(buttons)))
+            do k = 1, size(buttons)
+                wb = wb + text_width(trim(buttons(k))) + 3
+            end do
+            col = g%cols - wb
+            do k = 1, size(buttons)
+                wl = text_width(trim(buttons(k))) + 2
+                g%button_from(k) = col
+                g%button_to(k) = col + wl - 1
+                call put(g, row, col, " " // trim(buttons(k)) // " ", p%tab_active_fg, &
+                    p%tab_active_bg, CELL_BOLD)
+                col = col + wl + 1
+            end do
+        end if
         wl = text_width(right)
-        call put(g, row, 1, left, p%bar_fg, p%bar_bg, 0, g%cols - wl - 3)
-        call put(g, row, max(0, g%cols - wl - 1), right, p%bar_fg, p%bar_bg, 0)
+        call put(g, row, 1, left, p%bar_fg, p%bar_bg, 0, g%cols - wl - wb - 3)
+        if (g%cols - wl - wb - 1 > text_width(left) + 2) &
+            call put(g, row, g%cols - wl - wb - 1, right, p%bar_fg, p%bar_bg, 0)
     end subroutine draw_bar
 
     integer function text_width(s) result(w)

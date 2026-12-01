@@ -2,7 +2,7 @@ module fortedit_buffer
     !! A text buffer: UTF-8 lines with undo and redo. Positions are (line,
     !! byte), both from 1; byte len+1 is the end of a line. Loading and saving
     !! keep the file's bytes: line ends (LF or CRLF) and the final newline.
-    use fortedit_sys, only: sys_replace, sys_remove
+    use fortedit_sys, only: sys_read_file, sys_write_file
     implicit none
     private
 
@@ -169,26 +169,12 @@ contains
         character(*), intent(in) :: path
         logical, intent(out) :: ok
         character(len=:), allocatable :: text
-        integer :: u, ios, sz, k, n
+        integer :: k, n
         logical :: exists
         call buf_init(b)
         b%path = path
-        ok = .true.
-        inquire(file=path, exist=exists, size=sz)
-        if (.not. exists) return
-        open(newunit=u, file=path, access="stream", form="unformatted", action="read", &
-            iostat=ios)
-        if (ios /= 0) then
-            ok = .false.
-            return
-        end if
-        allocate(character(len=max(0, sz)) :: text)
-        if (sz > 0) read(u, iostat=ios) text
-        close(u)
-        if (ios /= 0) then
-            ok = .false.
-            return
-        end if
+        call sys_read_file(path, text, ok, exists)
+        if (.not. ok .or. .not. exists) return
         b%crlf = index(text, achar(13) // achar(10)) > 0
         b%replaying = .true.
         call set_text(b, text)
@@ -203,34 +189,32 @@ contains
     end subroutine buf_load
 
     subroutine buf_save(b, ok, path)
-        !! Write the buffer to its path (or `path`, which it then takes) through a
-        !! temporary file renamed over the old one.
+        !! Write the buffer to its path (or `path`, which it then takes).
         type(buffer_t), intent(inout) :: b
         logical, intent(out) :: ok
         character(*), intent(in), optional :: path
-        character(len=:), allocatable :: tmp, eol
-        integer :: u, ios, k
+        character(len=:), allocatable :: text, eol
+        integer :: k, total, pos
         if (present(path)) b%path = path
         ok = .false.
         if (len(b%path) == 0) return
         eol = achar(10)
         if (b%crlf) eol = achar(13) // achar(10)
-        tmp = b%path // ".fed-save"
-        open(newunit=u, file=tmp, access="stream", form="unformatted", status="replace", &
-            action="write", iostat=ios)
-        if (ios /= 0) return
+        total = (b%n - 1) * len(eol)
         do k = 1, b%n
-            write(u, iostat=ios) b%lines(k)%s
-            if (ios /= 0) exit
-            if (k < b%n) write(u, iostat=ios) eol
-            if (ios /= 0) exit
+            total = total + len(b%lines(k)%s)
         end do
-        close(u)
-        if (ios /= 0) then
-            call sys_remove(tmp)
-            return
-        end if
-        ok = sys_replace(tmp, b%path)
+        allocate(character(len=total) :: text)
+        pos = 1
+        do k = 1, b%n
+            text(pos:pos + len(b%lines(k)%s) - 1) = b%lines(k)%s
+            pos = pos + len(b%lines(k)%s)
+            if (k < b%n) then
+                text(pos:pos + len(eol) - 1) = eol
+                pos = pos + len(eol)
+            end if
+        end do
+        call sys_write_file(b%path, text, ok)
         if (ok) b%saved = b%version
     end subroutine buf_save
 

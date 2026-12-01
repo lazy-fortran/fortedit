@@ -6,7 +6,8 @@ module fortedit_sys
 
     public :: sys_isatty, sys_uid, sys_cwd, sys_is_dir, sys_exists, sys_mkdir_p, &
         sys_replace, sys_remove, sys_list_dir, sys_spawn_detached, sys_ipc_send, &
-        sys_ipc_listen, sys_ipc_take, sys_ipc_close, sys_env
+        sys_ipc_listen, sys_ipc_take, sys_ipc_close, sys_env, sys_read_file, sys_write_file, &
+        sys_state_dir, ipc_path
 
     interface
         integer(c_int) function fed_isatty(fd) bind(c)
@@ -180,5 +181,87 @@ contains
         allocate(character(len=n) :: value)
         call get_environment_variable(name, value)
     end function sys_env
+
+    subroutine sys_read_file(path, text, ok, exists)
+        !! The bytes of `path`; a missing file gives "" with `exists` false.
+        character(*), intent(in) :: path
+        character(len=:), allocatable, intent(out) :: text
+        logical, intent(out) :: ok, exists
+        integer :: u, ios, sz
+        text = ""
+        ok = .true.
+        inquire(file=path, exist=exists, size=sz)
+        if (.not. exists) return
+        open(newunit=u, file=path, access="stream", form="unformatted", action="read", &
+            iostat=ios)
+        if (ios /= 0) then
+            ok = .false.
+            return
+        end if
+        deallocate(text)
+        allocate(character(len=max(0, sz)) :: text)
+        if (sz > 0) read(u, iostat=ios) text
+        close(u)
+        ok = ios == 0
+    end subroutine sys_read_file
+
+    subroutine sys_write_file(path, text, ok)
+        !! Write `text` to `path` through a temporary file renamed over it.
+        character(*), intent(in) :: path, text
+        logical, intent(out) :: ok
+        character(len=:), allocatable :: tmp
+        integer :: u, ios
+        ok = .false.
+        tmp = path // ".fed-save"
+        open(newunit=u, file=tmp, access="stream", form="unformatted", status="replace", &
+            action="write", iostat=ios)
+        if (ios /= 0) return
+        write(u, iostat=ios) text
+        close(u)
+        if (ios /= 0) then
+            call sys_remove(tmp)
+            return
+        end if
+        ok = sys_replace(tmp, path)
+    end subroutine sys_write_file
+
+    function sys_state_dir() result(dir)
+        !! Where fortedit keeps unsaved buffers between runs.
+        character(len=:), allocatable :: dir
+        dir = sys_env("XDG_STATE_HOME")
+        if (len(dir) == 0) dir = sys_env("HOME") // "/.local/state"
+        dir = dir // "/fortedit"
+    end function sys_state_dir
+
+    function ipc_path() result(path)
+        !! The FIFO of the window on this display, one per user and display.
+        character(len=:), allocatable :: path, dir, display
+        integer :: k
+#ifdef __APPLE__
+        ! Programs started by Finder see another TMPDIR than shells.
+        dir = "/tmp"
+#else
+        dir = sys_env("XDG_RUNTIME_DIR")
+        if (len(dir) == 0) dir = "/tmp"
+#endif
+        if (dir(len(dir):len(dir)) == "/") dir = dir(1:len(dir) - 1)
+#ifdef __APPLE__
+        display = "aqua"
+#else
+        display = sys_env("DISPLAY")
+#endif
+        do k = 1, len(display)
+            if (scan(display(k:k), "/: ") > 0) display(k:k) = "_"
+        end do
+        path = dir // "/fed-" // itoa_(sys_uid()) // "-" // display
+    end function ipc_path
+
+    function itoa_(i) result(s)
+        integer, intent(in) :: i
+        character(len=:), allocatable :: s
+        character(len=16) :: buf
+        write(buf, '(i0)') i
+        s = trim(buf)
+    end function itoa_
 
 end module fortedit_sys

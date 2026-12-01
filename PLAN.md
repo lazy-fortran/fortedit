@@ -18,10 +18,13 @@ joins once the cell grid exists there.
 - [x] Tabs, find, go to line, open with path completion, save as, unsaved
       buffers kept when the window closes, Markdown list continuation.
 - [x] Desktop entry on Linux and an application on macOS for Open With.
+- [x] Browser build at edit.sloppy.at with files in local storage, the phone
+      keyboard through FortUI, touch scrolling and buttons on the status line.
 
 Evidence: `fo test` (buffer edits against a string reference, round trips,
-Markdown classes, launch decisions, editing commands), and interactive runs in
-tmux and on an X server.
+Markdown classes, launch decisions, editing commands), interactive runs in tmux
+and on an X server, and the browser build in Chromium and WebKit with iPhone
+and iPad emulation.
 
 ## M0: buffer and code view
 

@@ -2,7 +2,7 @@ module fortedit_launch
     !! Where `fed` opens files: the terminal it runs in, or the desktop window.
     !! The desktop is used only when the person typing can see it, which ssh
     !! sessions, also inside tmux, cannot.
-    use fortedit_sys, only: sys_env, sys_isatty
+    use fortedit_sys, only: sys_env, sys_isatty, ipc_path
     implicit none
     private
 
@@ -103,29 +103,6 @@ contains
         getpid_like = abs(count)
     end function getpid_like
 
-    function ipc_path() result(path)
-        !! The FIFO of the window on this display, one per user and display.
-        use fortedit_sys, only: sys_uid
-        character(len=:), allocatable :: path, dir, display
-        integer :: k
-#ifdef __APPLE__
-        ! Programs started by Finder see another TMPDIR than shells.
-        dir = "/tmp"
-#else
-        dir = sys_env("XDG_RUNTIME_DIR")
-        if (len(dir) == 0) dir = "/tmp"
-#endif
-        if (dir(len(dir):len(dir)) == "/") dir = dir(1:len(dir) - 1)
-#ifdef __APPLE__
-        display = "aqua"
-#else
-        display = sys_env("DISPLAY")
-#endif
-        do k = 1, len(display)
-            if (scan(display(k:k), "/: ") > 0) display(k:k) = "_"
-        end do
-        path = dir // "/fed-" // itoa(sys_uid()) // "-" // display
-    end function ipc_path
 
     function itoa(i) result(s)
         integer, intent(in) :: i
