@@ -5,7 +5,9 @@ the speed of Sublime Text, the breadth of VS Code through extensions, and the
 reach of Vim, because one Fortran program runs in a desktop window, in a
 terminal over ssh and in the browser. It is built on
 [FortUI](https://github.com/lazy-fortran/fortui) and shares its editor core with
-[FortShell](https://github.com/lazy-fortran/fortshell).
+[FortShell](https://github.com/lazy-fortran/fortshell), a notebook shell on FortUI. Extensions, proposals and
+AI agents come from the shared library
+[forthost](https://github.com/lazy-fortran/forthost).
 
 ## Targets
 
@@ -18,7 +20,7 @@ terminal over ssh and in the browser. It is built on
 | Search in a project of 100 000 files | parallel, first hits within 200 ms |
 
 Each target becomes a timed test once its milestone in [PLAN.md](PLAN.md)
-lands. `FORTEDIT_TIMING=1` will print the startup timings.
+lands.
 
 ## Principles
 
@@ -29,9 +31,10 @@ lands. `FORTEDIT_TIMING=1` will print the startup timings.
 2. **A file or a folder, nothing more.** No project file, no account, no
    telemetry. The session, including unsaved buffers, is restored at start.
 3. **Small core.** The core contains the text buffer, the code view, files,
-   commands, key maps, a language server client and the extension host. Every
-   language, theme beyond the defaults and preview is an extension in
-   `fortedit-extensions`.
+   commands, key maps and a language server client. Every language, theme
+   beyond the defaults and preview is an extension in
+   [forthost-extensions](https://github.com/lazy-fortran/forthost-extensions),
+   loaded by forthost's extension host.
 4. **One program on every host.** FortUI's desktop, terminal and browser
    backends realise the same editor. The terminal is a full host, not a fallback.
    The browser cannot start child processes, so it edits and highlights but has
@@ -50,10 +53,13 @@ fortedit (library and application)
   commands   command registry, key maps, palette, fuzzy matching
   syntax     incremental parsing and highlighting
   lsp        language server client
-  ext        extension host
   workbench  file tree, tabs, splits, panels, terminal panel
+  fed        command: terminal or window, hand-over to a running window
 
-fortedit-extensions (one directory per extension)
+forthost (shared with FortShell)
+  kind interface, proposals, extension host, ACP client, MCP server
+
+forthost-extensions (one directory per extension)
   fortran  python  julia  c-cpp  rust  go  tex  markdown  typst ...
   preview  modal  agents  themes
 ```
@@ -76,13 +82,32 @@ built. Selections, cursors, diagnostics and search hits are colours and
 attributes of cells. Proportional fonts and ligatures are not in the first
 version.
 
+### Launching
+
+`fed FILE...` decides where to edit:
+
+| Situation | Result |
+|---|---|
+| Terminal on the desktop | Tabs in the running window, or a new window detached from the terminal |
+| ssh session, also inside tmux attached over ssh | Edits in the terminal |
+| No display | Edits in the terminal |
+| No terminal ("Open with" on the desktop) | The window |
+| `-g`/`--gui` or `-t`/`--tty` | As requested |
+
+A tmux server started on the desktop keeps the desktop's `DISPLAY` in its
+panes, so `fed` asks tmux whether the client attached last came over ssh
+(`SSH_CONNECTION` in the session environment) or without a display. The window
+listens on a named pipe per user and display, through which a later `fed` hands
+over its files.
+
 ### Commands and keys
 
-The default key map follows the conventions shared by Sublime Text and VS Code
-(Ctrl+P opens files, Ctrl+Shift+P runs commands, Ctrl+D adds the next match to
-the selection), with Cmd for Ctrl on macOS. Key maps are TOML files that bind
-key chords to command ids, and later files override earlier ones in this order:
-defaults, extensions, user, project.
+The default key map follows the conventions shared by Sublime Text and VS Code,
+with Cmd for Ctrl on macOS. Planned for M1: Ctrl+P opens files, Ctrl+Shift+P
+runs commands, Ctrl+D adds the next match to the selection, and key maps are
+TOML files that bind key chords to command ids, later files overriding earlier
+ones in this order: defaults, extensions, user, project. The first version
+binds its keys in code (README.md).
 
 ### Syntax
 
@@ -106,12 +131,11 @@ start command.
 |---|---|---|
 | Declarative | Grammars, queries, themes, snippets, key maps, language server and formatter commands | TOML and data files, no code |
 | Process | Previews, linters, agents, project tools | Child process speaking JSON-RPC over standard input and output, in any language. A crash ends the extension, not the editor. |
-| Built in | Code on the typing path, such as modal editing | Fortran module kept in `fortedit-extensions` and compiled into the application. No stable binary interface is promised. |
+| Built in | Code on the typing path, such as modal editing | Fortran module kept in `forthost-extensions` and compiled into the application. No stable binary interface is promised. |
 
-A process extension declares commands and key bindings, receives buffer
-snapshots and changes as LSP does, proposes edits and fills panels with text,
-images or FortUI canvas content. The protocol grows with the first extensions
-that need it.
+forthost's extension host runs them. A process extension declares commands and
+key bindings, receives buffer snapshots and changes as LSP does, proposes edits
+and fills panels with text, images or FortUI canvas content.
 
 ### Preview
 
@@ -124,8 +148,8 @@ from source lines to page positions. It calls a typesetting engine such as
 
 | Feature | Mechanism |
 |---|---|
-| External agents (Claude Code, Codex, Gemini CLI and others) | fortedit is a client of the Agent Client Protocol (ACP), JSON-RPC between editor and agent process |
-| Editor context for agents | An MCP server (Model Context Protocol) exposing open buffers, selections, diagnostics and symbols |
+| External agents (Claude Code, Codex, Gemini CLI and others) | forthost's client of the Agent Client Protocol (ACP), JSON-RPC between editor and agent process |
+| Editor context for agents | forthost's MCP server (Model Context Protocol) exposing open buffers, selections, diagnostics and symbols |
 | Agent edits | A multi-file diff, accepted or rejected per hunk and applied as one undo step. Agents may work in a separate git worktree. |
 | Agent overview | A panel listing running agents with their plans, diffs and test runs |
 | Inline edit and next-edit prediction | Extension using a model endpoint the user configures, local by default |
@@ -136,8 +160,8 @@ review, which serve human edits as well.
 ### Sharing with FortShell
 
 FortUI owns generic text editing such as input method composition and the cell
-grid. The fortedit library owns the buffer, syntax, language client, commands
-and code view. FortShell, a notebook shell on FortUI, uses that library for
+grid. forthost owns extensions, proposals and agents. The fortedit library owns
+the buffer, syntax, language client and code view. FortShell, a notebook shell on FortUI, uses that library for
 its code cells. Both use FortUI's `terminal` widget for terminal panels.
 
 ## Platform dependencies

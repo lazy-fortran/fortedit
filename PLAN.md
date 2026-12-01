@@ -4,6 +4,25 @@
 headless tests and a check on the desktop and in a terminal, and the browser
 joins once the cell grid exists there.
 
+## First version (0.1.0)
+
+- [x] `fed` command: terminal or window as DESIGN.md's launching table says,
+      files handed to the running window as tabs, the window detached from the
+      terminal.
+- [x] Lines of UTF-8 with undo and redo, files saved byte for byte (LF, CRLF,
+      final newline) through a temporary file.
+- [x] Code view on `canvas_cells` with line numbers, wrapping at the window
+      width, cursor, selection, mouse, wheel.
+- [x] Markdown highlighting by a line lexer in Fortran, with states for fenced
+      code, front matter, math blocks and HTML comments.
+- [x] Tabs, find, go to line, open with path completion, save as, unsaved
+      buffers kept when the window closes, Markdown list continuation.
+- [x] Desktop entry on Linux and an application on macOS for Open With.
+
+Evidence: `fo test` (buffer edits against a string reference, round trips,
+Markdown classes, launch decisions, editing commands), and interactive runs in
+tmux and on an X server.
+
 ## M0: buffer and code view
 
 - [ ] Rope with snapshots, line index and UTF-8 positions.
@@ -33,18 +52,18 @@ Depends on child processes in FortUI
 - [ ] tree-sitter loaded at run time, incremental highlighting and folding.
 - [ ] LSP client: diagnostics, completion, hover, definition, references,
       rename, code actions, formatting.
-- [ ] Repository `fortedit-extensions` with Fortran (fortls, fluff), Python
-      (basedpyright, ruff), C and C++ (clangd), Julia, Rust (rust-analyzer), Go
-      (gopls), TeX (texlab), Markdown, Typst (tinymist), TOML, JSON, YAML,
-      shell and CMake.
+- [ ] Language extensions from
+      [forthost-extensions](https://github.com/lazy-fortran/forthost-extensions)
+      E1, loaded through forthost H2.
 
 Acceptance: for each language a test project shows highlighting, a diagnostic
 and go-to-definition against the real server.
 
-## M3: extension protocol and preview
+## M3: extensions and preview
 
-- [ ] Process extensions: commands, key bindings, snapshots, proposed edits,
-      panels.
+Depends on forthost H2.
+
+- [ ] forthost's extension host in fortedit.
 - [ ] Preview extension for Markdown, Typst and LaTeX with scroll sync.
 - [ ] Modal editing extension.
 
@@ -53,8 +72,10 @@ and the preview follows the cursor in both directions.
 
 ## M4: AI agents
 
-- [ ] ACP client and agent panel.
-- [ ] MCP server with buffers, selections, diagnostics and symbols.
+Depends on forthost H1 and H3.
+
+- [ ] forthost's ACP client and agent panel.
+- [ ] forthost's MCP server with buffers, selections, diagnostics and symbols.
 - [ ] Diff review per hunk, applied as one undo step, agents in worktrees.
 - [ ] Inline edit and next-edit prediction against a configured endpoint.
 
