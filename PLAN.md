@@ -1,0 +1,82 @@
+# fortedit delivery plan
+
+[DESIGN.md](DESIGN.md) describes the editor. Each milestone below lands with
+headless tests and a check on the desktop and in a terminal, and the browser
+joins once the cell grid exists there.
+
+## M0: buffer and code view
+
+- [ ] Rope with snapshots, line index and UTF-8 positions.
+- [ ] Code view on `canvas_cells`: scrolling, cursor, selection, line numbers.
+- [ ] Insert, delete, undo and redo, open and save one file.
+- [ ] Files larger than memory mapped and loaded by chunk.
+
+Acceptance: a generated file of one million lines scrolls at the display's
+refresh rate, a 1 GB file opens and edits without blocking the keyboard,
+and random edit sequences give the same text as a plain array reference
+after every step.
+
+## M1: workbench
+
+- [ ] Tabs, splits, file tree, command palette, fuzzy file search.
+- [ ] Multiple cursors, find and replace, parallel project search.
+- [ ] TOML settings and key maps, session restore with unsaved buffers.
+
+Acceptance: the startup, latency, memory and project search targets of
+DESIGN.md pass as timed tests, and fortedit edits its own source for a week without loss of text.
+
+## M2: syntax and language servers
+
+Depends on child processes in FortUI
+([fortui#182](https://github.com/lazy-fortran/fortui/issues/182)).
+
+- [ ] tree-sitter loaded at run time, incremental highlighting and folding.
+- [ ] LSP client: diagnostics, completion, hover, definition, references,
+      rename, code actions, formatting.
+- [ ] Repository `fortedit-extensions` with Fortran (fortls, fluff), Python
+      (basedpyright, ruff), C and C++ (clangd), Julia, Rust (rust-analyzer), Go
+      (gopls), TeX (texlab), Markdown, Typst (tinymist), TOML, JSON, YAML,
+      shell and CMake.
+
+Acceptance: for each language a test project shows highlighting, a diagnostic
+and go-to-definition against the real server.
+
+## M3: extension protocol and preview
+
+- [ ] Process extensions: commands, key bindings, snapshots, proposed edits,
+      panels.
+- [ ] Preview extension for Markdown, Typst and LaTeX with scroll sync.
+- [ ] Modal editing extension.
+
+Acceptance: an extension that crashes leaves the editor and its buffers intact,
+and the preview follows the cursor in both directions.
+
+## M4: AI agents
+
+- [ ] ACP client and agent panel.
+- [ ] MCP server with buffers, selections, diagnostics and symbols.
+- [ ] Diff review per hunk, applied as one undo step, agents in worktrees.
+- [ ] Inline edit and next-edit prediction against a configured endpoint.
+
+Acceptance: an external agent changes several files, and every change reaches
+the files only through the review.
+
+## M5: shared core and terminal panel
+
+- [ ] Terminal panel with FortUI's `terminal` widget.
+- [ ] FortShell code cells on the fortedit library.
+
+## M6: every platform
+
+Depends on the cell grid in the browser
+([fortui#180](https://github.com/lazy-fortran/fortui/issues/180)), input
+method composition
+([fortui#181](https://github.com/lazy-fortran/fortui/issues/181)), and desktop
+windows on Wayland, macOS and Windows in FortUI's window layer (fortwin) and
+GPU layer (fortgfx).
+
+- [ ] Browser build.
+- [ ] Wayland, macOS and Windows desktop builds.
+
+Acceptance: the same source builds and passes the M0 to M3 tests on Linux,
+macOS and Windows, and the M0 and M1 tests in the browser.
