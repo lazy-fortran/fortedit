@@ -5,7 +5,6 @@ module fortedit_doc
     !! screen rows.
     use fortedit_buffer
     use fortedit_markdown, only: md_state_t, md_line
-    use fortui_vt, only: char_width
     implicit none
     private
 
@@ -626,10 +625,18 @@ contains
 
     ! --- layout ----------------------------------------------------------------------------------
 
-    integer function cell_width(cp) result(w)
-        !! Cells a code point takes: two for wide East Asian characters.
+    pure integer function cell_width(cp) result(w)
+        !! Cells a code point takes: two for East Asian wide and full-width
+        !! characters and most emoji (Unicode East Asian Width W and F).
         integer, intent(in) :: cp
-        w = max(1, char_width(cp))
+        w = 1
+        if (cp < 4352) return
+        if ((cp >= 4352 .and. cp <= 4447) .or. (cp >= 11904 .and. cp <= 42191 .and. cp /= 12351) &
+            .or. (cp >= 44032 .and. cp <= 55203) .or. (cp >= 63744 .and. cp <= 64255) &
+            .or. (cp >= 65040 .and. cp <= 65049) .or. (cp >= 65072 .and. cp <= 65135) &
+            .or. (cp >= 65280 .and. cp <= 65376) .or. (cp >= 65504 .and. cp <= 65510) &
+            .or. (cp >= 127744 .and. cp <= 128591) .or. (cp >= 128640 .and. cp <= 128767) &
+            .or. (cp >= 129280 .and. cp <= 129791) .or. (cp >= 131072 .and. cp <= 262141)) w = 2
     end function cell_width
 
     integer function doc_line_width(s) result(x)
