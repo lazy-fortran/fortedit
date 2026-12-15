@@ -40,9 +40,15 @@ after every step.
 
 ## M1: workbench
 
-- [ ] Tabs, splits, file tree, command palette, fuzzy file search.
-- [ ] Multiple cursors, find and replace, parallel project search.
-- [ ] TOML settings and key maps, session restore with unsaved buffers.
+- [ ] Tabs, splits, file tree, command palette, fuzzy file search. Commands,
+      key maps and the palette use FortUI's command registry (FortUI U2),
+      not a registry of fortedit's own.
+- [ ] Multiple cursors, find and replace, parallel project search, with
+      UTF-8 search and case folding from fortstd.
+- [ ] TOML settings and key maps. Launching, hand-over of files to the
+      running window, desktop entry, macOS application and session restore
+      move to FortUI's application shell (FortUI U4), and
+      `fortedit_launch` and `fortedit_sys` keep only what is editor-specific.
 
 Acceptance: the startup, latency, memory and project search targets of
 DESIGN.md pass as timed tests, and fortedit edits its own source for a week without loss of text.
@@ -67,7 +73,10 @@ and go-to-definition against the real server.
 Depends on forthost H2.
 
 - [ ] forthost's extension host in fortedit.
-- [ ] Preview extension for Markdown, Typst and LaTeX with scroll sync.
+- [ ] Preview extension for Markdown, Typst and LaTeX with scroll sync. The
+      extension sends page runs with source anchors, and fortedit shows them
+      read-only in FortUI's `page_view` (FortUI U5). Editing in the page is
+      fortoffice's WYSIWYM kind.
 - [ ] Modal editing extension.
 
 Acceptance: an extension that crashes leaves the editor and its buffers intact,
