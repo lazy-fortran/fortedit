@@ -50,11 +50,11 @@ fortedit (library and application)
   buffer     rope of UTF-8 chunks, line index, immutable snapshots
   edit       cursors, selections, transactions, undo tree
   view       code view on a FortUI cell grid: gutter, folding, minimap
-  commands   command registry, key maps, palette, fuzzy matching
+  commands   key maps, palette, fuzzy matching on FortUI's command registry
   syntax     incremental parsing and highlighting
   lsp        language server client
   workbench  file tree, tabs, splits, panels, terminal panel
-  fed        command: terminal or window, hand-over to a running window
+  fed        command: terminal or window, on FortUI's application shell
 
 forthost (shared with FortShell)
   kind interface, proposals, extension host, ACP client, MCP server
@@ -80,7 +80,7 @@ The code view draws a FortUI cell grid (`canvas_cells`) of monospace character
 cells, which already renders on the GPU and in terminals. Only visible rows are
 built. Selections, cursors, diagnostics and search hits are colours and
 attributes of cells. Proportional fonts and ligatures are not in the first
-version.
+version. They come later through FortUI's text runs (FortUI U3).
 
 ### Launching
 
