@@ -1,52 +1,20 @@
 module fortedit_sys
-    !! Fortran faces of the POSIX services in fortedit_sys.c.
+    !! Files of the editor, and Fortran faces of the services in fortedit_sys.c.
     use iso_c_binding, only: c_char, c_int, c_null_char, c_funptr
+    use fortstd_status, only: status_t, STD_ERR_NOT_FOUND
+    use fortstd_string, only: string_list_t
+    use fortstd_system, only: file_exists, file_read_all, file_remove, file_write_all, &
+        folder_create, folder_exists, folder_list, name_resolve, system_is_terminal, system_user_id, &
+        KIND_FOLDER, KIND_LINK
     implicit none
     private
 
-    public :: sys_isatty, sys_uid, sys_cwd, sys_is_dir, sys_exists, sys_mkdir_p, &
-        sys_replace, sys_remove, sys_list_dir, sys_spawn_detached, sys_ipc_send, &
+    public :: sys_isatty, sys_cwd, sys_is_dir, sys_exists, sys_mkdir_p, &
+        sys_remove, sys_list_dir, sys_spawn_detached, sys_ipc_send, &
         sys_ipc_listen, sys_ipc_take, sys_ipc_close, sys_env, sys_read_file, sys_write_file, &
         sys_state_dir, ipc_path
 
     interface
-        integer(c_int) function fed_isatty(fd) bind(c)
-            import :: c_int
-            integer(c_int), value :: fd
-        end function
-        integer(c_int) function fed_getuid() bind(c)
-            import :: c_int
-        end function
-        integer(c_int) function fed_getcwd(buf, cap) bind(c)
-            import :: c_char, c_int
-            character(kind=c_char) :: buf(*)
-            integer(c_int), value :: cap
-        end function
-        integer(c_int) function fed_is_dir(path) bind(c)
-            import :: c_char, c_int
-            character(kind=c_char) :: path(*)
-        end function
-        integer(c_int) function fed_exists(path) bind(c)
-            import :: c_char, c_int
-            character(kind=c_char) :: path(*)
-        end function
-        integer(c_int) function fed_mkdir_p(path) bind(c)
-            import :: c_char, c_int
-            character(kind=c_char) :: path(*)
-        end function
-        integer(c_int) function fed_replace(tmp, path) bind(c)
-            import :: c_char, c_int
-            character(kind=c_char) :: tmp(*), path(*)
-        end function
-        integer(c_int) function fed_remove(path) bind(c)
-            import :: c_char, c_int
-            character(kind=c_char) :: path(*)
-        end function
-        integer(c_int) function fed_list_dir(dir, hidden, buf, cap) bind(c)
-            import :: c_char, c_int
-            character(kind=c_char) :: dir(*), buf(*)
-            integer(c_int), value :: hidden, cap
-        end function
         integer(c_int) function fed_spawn_detached(args, nargs) bind(c)
             import :: c_char, c_int
             character(kind=c_char) :: args(*)
@@ -77,58 +45,62 @@ contains
 
     logical function sys_isatty(fd)
         integer, intent(in) :: fd
-        sys_isatty = fed_isatty(int(fd, c_int)) == 1
+        sys_isatty = system_is_terminal(fd)
     end function sys_isatty
-
-    integer function sys_uid()
-        sys_uid = int(fed_getuid())
-    end function sys_uid
 
     function sys_cwd() result(dir)
         character(len=:), allocatable :: dir
-        character(kind=c_char, len=4096) :: buf
-        integer :: n
-        n = fed_getcwd(buf, int(len(buf), c_int))
-        dir = buf(1:n)
+        type(status_t) :: status
+        call name_resolve(".", dir, status)
     end function sys_cwd
 
     logical function sys_is_dir(path)
         character(*), intent(in) :: path
-        sys_is_dir = fed_is_dir(path // c_null_char) == 1
+        sys_is_dir = folder_exists(path)
     end function sys_is_dir
 
     logical function sys_exists(path)
         character(*), intent(in) :: path
-        sys_exists = fed_exists(path // c_null_char) == 1
+        sys_exists = file_exists(path) .or. folder_exists(path)
     end function sys_exists
 
     logical function sys_mkdir_p(path)
         character(*), intent(in) :: path
-        sys_mkdir_p = fed_mkdir_p(path // c_null_char) == 0
+        type(status_t) :: status
+        call folder_create(path, status, permissions=int(o"700"), parents=.true.)
+        sys_mkdir_p = status%ok()
     end function sys_mkdir_p
-
-    logical function sys_replace(tmp, path)
-        !! Rename `tmp` over `path`, keeping the permissions `path` had.
-        character(*), intent(in) :: tmp, path
-        sys_replace = fed_replace(tmp // c_null_char, path // c_null_char) == 0
-    end function sys_replace
 
     subroutine sys_remove(path)
         character(*), intent(in) :: path
-        integer(c_int) :: rc
-        rc = fed_remove(path // c_null_char)
+        type(status_t) :: status
+        call file_remove(path, status)
     end subroutine sys_remove
 
-    function sys_list_dir(dir, hidden) result(names)
+    function sys_list_dir(dir, hidden) result(text)
         !! Entries of `dir`, one per line, directories ending in "/".
         character(*), intent(in) :: dir
         logical, intent(in) :: hidden
-        character(len=:), allocatable :: names
-        character(kind=c_char, len=262144) :: buf
-        integer :: n
-        n = fed_list_dir(dir // c_null_char, merge(1_c_int, 0_c_int, hidden), buf, &
-            int(len(buf), c_int))
-        names = buf(1:n)
+        character(len=:), allocatable :: text, folder
+        type(string_list_t) :: names
+        integer, allocatable :: kinds(:)
+        type(status_t) :: status
+        logical :: is_folder
+        integer :: k
+        folder = dir
+        if (len(folder) == 0) folder = "."
+        call folder_list(folder, names, kinds, status)
+        text = ""
+        do k = 1, names%n
+            associate (name => names%items(k)%s)
+                if (name(1:1) == "." .and. .not. hidden) cycle
+                is_folder = kinds(k) == KIND_FOLDER
+                if (kinds(k) == KIND_LINK) is_folder = folder_exists(folder // "/" // name)
+                text = text // name
+                if (is_folder) text = text // "/"
+                text = text // new_line("a")
+            end associate
+        end do
     end function sys_list_dir
 
     logical function sys_spawn_detached(args)
@@ -187,42 +159,19 @@ contains
         character(*), intent(in) :: path
         character(len=:), allocatable, intent(out) :: text
         logical, intent(out) :: ok, exists
-        integer :: u, ios, sz
-        text = ""
-        ok = .true.
-        inquire(file=path, exist=exists, size=sz)
-        if (.not. exists) return
-        open(newunit=u, file=path, access="stream", form="unformatted", action="read", &
-            iostat=ios)
-        if (ios /= 0) then
-            ok = .false.
-            return
-        end if
-        deallocate(text)
-        allocate(character(len=max(0, sz)) :: text)
-        if (sz > 0) read(u, iostat=ios) text
-        close(u)
-        ok = ios == 0
+        type(status_t) :: status
+        call file_read_all(path, text, status)
+        exists = status%code /= STD_ERR_NOT_FOUND
+        ok = status%ok() .or. .not. exists
     end subroutine sys_read_file
 
     subroutine sys_write_file(path, text, ok)
-        !! Write `text` to `path` through a temporary file renamed over it.
+        !! Replaces the file in one step and keeps its permissions.
         character(*), intent(in) :: path, text
         logical, intent(out) :: ok
-        character(len=:), allocatable :: tmp
-        integer :: u, ios
-        ok = .false.
-        tmp = path // ".fed-save"
-        open(newunit=u, file=tmp, access="stream", form="unformatted", status="replace", &
-            action="write", iostat=ios)
-        if (ios /= 0) return
-        write(u, iostat=ios) text
-        close(u)
-        if (ios /= 0) then
-            call sys_remove(tmp)
-            return
-        end if
-        ok = sys_replace(tmp, path)
+        type(status_t) :: status
+        call file_write_all(path, text, status)
+        ok = status%ok()
     end subroutine sys_write_file
 
     function sys_state_dir() result(dir)
@@ -253,7 +202,7 @@ contains
         do k = 1, len(display)
             if (scan(display(k:k), "/: ") > 0) display(k:k) = "_"
         end do
-        path = dir // "/fed-" // itoa_(sys_uid()) // "-" // display
+        path = dir // "/fed-" // itoa_(int(system_user_id())) // "-" // display
     end function ipc_path
 
     function itoa_(i) result(s)
