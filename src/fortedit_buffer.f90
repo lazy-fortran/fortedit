@@ -393,7 +393,7 @@ contains
         b%replaying = .true.
         do while (b%nundo > 0)
             if (b%undo(b%nundo)%group /= g) exit
-            call revert(b, b%undo(b%nundo), cursor)
+            call revert(b, (b%undo(b%nundo)), cursor)
             call push_redo(b, b%undo(b%nundo))
             b%nundo = b%nundo - 1
         end do

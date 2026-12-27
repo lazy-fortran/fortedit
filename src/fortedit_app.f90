@@ -3,7 +3,6 @@ module fortedit_app
     !! cell grid and takes keys and pointer, and the prompt on the status line.
     !! The same frame runs in a window, in a terminal and in a browser, where
     !! the browser calls it whenever something happened.
-    use iso_fortran_env, only: int32
     use fortui
     use fortui_theme, only: theme
     use fortui_frame, only: CELL_CURSOR
@@ -156,7 +155,7 @@ contains
         character(len=256), allocatable :: labels(:)
         character(len=:), allocatable :: left, right
         integer :: k, seg, x
-        call grid_alloc(grid, grid%cols, grid%rows, pal)
+        call grid_alloc(grid, (grid%cols), (grid%rows), pal)
         allocate(labels(ndocs))
         do k = 1, ndocs
             labels(k) = doc_title(docs(k))
@@ -541,7 +540,7 @@ contains
             confirm_close = .true.
             return
         end if
-        call close_doc(active)
+        call close_doc((active))
         confirm_close = .false.
         message = ""
         ! The window stays with an empty tab; the terminal is done.

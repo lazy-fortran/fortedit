@@ -4,9 +4,9 @@ module fortedit_view
     !! cells appear in a window and in a terminal.
     use iso_fortran_env, only: int32
     use fortui, only: ui_rgba, CELL_BOLD, CELL_ITALIC, CELL_UNDERLINE, CELL_STRIKE, CELL_WIDE, &
-        CELL_CONT, CELL_DIM
+        CELL_CONT
     use fortui_frame, only: CELL_CURSOR, CELL_BAR
-    use fortedit_buffer, only: utf8_next, utf8_decode, buf_dirty
+    use fortedit_buffer, only: utf8_next, utf8_decode
     use fortedit_markdown
     use fortedit_doc
     implicit none
