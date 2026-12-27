@@ -3,7 +3,7 @@ program fed
     !! runs in, or as tabs of the editor window when the desktop is the one in
     !! front of the user (see fortedit_launch).
     use iso_fortran_env, only: error_unit
-    use fortui, only: ui_run, ui_shutdown
+    use fortui, only: ui_run, ui_shutdown, ui_instance_send
     use fortui_backends, only: ui_init
     use fortedit_sys
     use fortedit_launch
@@ -127,7 +127,7 @@ contains
             msg = msg // "open" // achar(9) // trim(files(k)) // achar(10)
         end do
         if (nfiles == 0) msg = "new" // achar(10)
-        hand_over = sys_ipc_send(ipc_path(), msg) == 0
+        hand_over = ui_instance_send(socket_path(), msg)
     end function hand_over
 
     logical function start_window()

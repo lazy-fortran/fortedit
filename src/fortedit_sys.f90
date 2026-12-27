@@ -1,6 +1,6 @@
 module fortedit_sys
-    !! Files of the editor, and Fortran faces of the services in fortedit_sys.c.
-    use iso_c_binding, only: c_char, c_int, c_null_char, c_funptr
+    !! Files, variables and programs as the editor needs them.
+    use fortstd_program, only: job_t, program_t, program_start, STREAM_NOTHING
     use fortstd_status, only: status_t, STD_ERR_NOT_FOUND
     use fortstd_string, only: string_list_t
     use fortstd_system, only: file_exists, file_read_all, file_remove, file_write_all, &
@@ -10,36 +10,8 @@ module fortedit_sys
     private
 
     public :: sys_isatty, sys_cwd, sys_is_dir, sys_exists, sys_mkdir_p, &
-        sys_remove, sys_list_dir, sys_spawn_detached, sys_ipc_send, &
-        sys_ipc_listen, sys_ipc_take, sys_ipc_close, sys_env, sys_read_file, sys_write_file, &
-        sys_state_dir, ipc_path
-
-    interface
-        integer(c_int) function fed_spawn_detached(args, nargs) bind(c)
-            import :: c_char, c_int
-            character(kind=c_char) :: args(*)
-            integer(c_int), value :: nargs
-        end function
-        integer(c_int) function fed_ipc_send(path, msg, len) bind(c)
-            import :: c_char, c_int
-            character(kind=c_char) :: path(*), msg(*)
-            integer(c_int), value :: len
-        end function
-        integer(c_int) function fed_ipc_listen(path, wake) bind(c)
-            import :: c_char, c_int, c_funptr
-            character(kind=c_char) :: path(*)
-            type(c_funptr), value :: wake
-        end function
-        integer(c_int) function fed_ipc_take(buf, cap) bind(c)
-            import :: c_char, c_int
-            character(kind=c_char) :: buf(*)
-            integer(c_int), value :: cap
-        end function
-        subroutine fed_ipc_close(path) bind(c)
-            import :: c_char
-            character(kind=c_char) :: path(*)
-        end subroutine
-    end interface
+        sys_remove, sys_list_dir, sys_spawn_detached, sys_env, sys_read_file, sys_write_file, &
+        sys_state_dir, socket_path
 
 contains
 
@@ -104,41 +76,23 @@ contains
     end function sys_list_dir
 
     logical function sys_spawn_detached(args)
-        !! Start args(1) with the others as its arguments, detached.
+        !! Start args(1) with the others as its arguments. It outlives this
+        !! program and its terminal.
         character(*), intent(in) :: args(:)
-        character(len=:), allocatable :: packed
+        type(job_t) :: job
+        type(program_t) :: run
+        type(status_t) :: status
         integer :: k
-        packed = ""
-        do k = 1, size(args)
-            packed = packed // trim(args(k)) // c_null_char
+        job%program = trim(args(1))
+        do k = 2, size(args)
+            call job%arguments%push(trim(args(k)))
         end do
-        sys_spawn_detached = fed_spawn_detached(packed, int(size(args), c_int)) == 0
+        job%output%kind = STREAM_NOTHING
+        job%error%kind = STREAM_NOTHING
+        job%leave_descendants = .true.
+        call program_start(run, job, status)
+        sys_spawn_detached = status%ok()
     end function sys_spawn_detached
-
-    integer function sys_ipc_send(path, msg)
-        !! 0 delivered, 1 nobody listens, -1 failure.
-        character(*), intent(in) :: path, msg
-        sys_ipc_send = int(fed_ipc_send(path // c_null_char, msg, int(len(msg), c_int)))
-    end function sys_ipc_send
-
-    logical function sys_ipc_listen(path, wake)
-        character(*), intent(in) :: path
-        type(c_funptr), intent(in) :: wake
-        sys_ipc_listen = fed_ipc_listen(path // c_null_char, wake) == 0
-    end function sys_ipc_listen
-
-    function sys_ipc_take() result(msg)
-        character(len=:), allocatable :: msg
-        character(kind=c_char, len=65536) :: buf
-        integer :: n
-        n = fed_ipc_take(buf, int(len(buf), c_int))
-        msg = buf(1:n)
-    end function sys_ipc_take
-
-    subroutine sys_ipc_close(path)
-        character(*), intent(in) :: path
-        call fed_ipc_close(path // c_null_char)
-    end subroutine sys_ipc_close
 
     function sys_env(name) result(value)
         !! The variable's value, empty when unset.
@@ -182,8 +136,8 @@ contains
         dir = dir // "/fortedit"
     end function sys_state_dir
 
-    function ipc_path() result(path)
-        !! The FIFO of the window on this display, one per user and display.
+    function socket_path() result(path)
+        !! Where the window on this display listens, one per user and display.
         character(len=:), allocatable :: path, dir, display
         integer :: k
 #ifdef __APPLE__
@@ -203,7 +157,7 @@ contains
             if (scan(display(k:k), "/: ") > 0) display(k:k) = "_"
         end do
         path = dir // "/fed-" // itoa_(int(system_user_id())) // "-" // display
-    end function ipc_path
+    end function socket_path
 
     function itoa_(i) result(s)
         integer, intent(in) :: i

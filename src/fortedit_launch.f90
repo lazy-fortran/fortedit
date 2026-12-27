@@ -2,11 +2,11 @@ module fortedit_launch
     !! Where `fed` opens files: the terminal it runs in, or the desktop window.
     !! The desktop is used only when the person typing can see it, which ssh
     !! sessions, also inside tmux, cannot.
-    use fortedit_sys, only: sys_env, sys_isatty, ipc_path
+    use fortedit_sys, only: sys_env, sys_isatty, socket_path
     implicit none
     private
 
-    public :: launch_facts_t, launch_mode, gather_facts, ipc_path
+    public :: launch_facts_t, launch_mode, gather_facts, socket_path
     integer, parameter, public :: MODE_TTY = 1, MODE_GUI = 2
 
     type :: launch_facts_t

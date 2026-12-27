@@ -22,7 +22,7 @@ module fortedit_app
 
     type(doc_t), allocatable :: docs(:)
     integer :: ndocs = 0, active = 0
-    character(len=:), allocatable :: base_dir, fifo, message, clip, query
+    character(len=:), allocatable :: base_dir, message, clip, query
     ! A window that other `fed` processes hand files to; a browser page.
     logical :: instance = .false., web = .false., listening = .false.
     ! The prompt on the status line.
@@ -66,8 +66,7 @@ contains
         call ui_set_window_margin(0.0)
         allocate(docs(8))
         if (instance) then
-            fifo = ipc_path()
-            listening = sys_ipc_listen(fifo, ui_waker())
+            listening = ui_instance_listen(socket_path())
         end if
         if (instance .or. web) call restore_unsaved()
         do k = 1, size(files)
@@ -135,7 +134,6 @@ contains
         !! After the last frame of a window or a terminal.
         call ui_set_window_visible(.false.)
         if (instance) call keep_unsaved()
-        if (listening) call sys_ipc_close(fifo)
     end subroutine app_finish
 
     logical function waker_present()
@@ -322,14 +320,10 @@ contains
 
     subroutine take_messages()
         !! Files a later `fed` handed over.
-        character(len=:), allocatable :: msg, line
-        integer :: k
-        msg = sys_ipc_take()
-        do while (len(msg) > 0)
-            k = index(msg, achar(10))
-            if (k == 0) k = len(msg) + 1
-            line = msg(1:k - 1)
-            msg = msg(min(k + 1, len(msg) + 1):)
+        character(len=:), allocatable :: line
+        do
+            line = ui_instance_pop()
+            if (len(line) == 0) exit
             if (line(1:min(5, len(line))) == "open" // achar(9)) then
                 call open_file(line(6:))
             else if (line == "new") then
