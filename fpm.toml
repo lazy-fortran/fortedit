@@ -32,5 +32,5 @@ platform.macos.preprocess.cpp.macros = ["__APPLE__"]
 default = ["platform"]
 
 [dependencies]
-fortui = { git = "https://github.com/lazy-fortran/fortui.git", rev = "d7411209071bd6470c11babfa96afc3151579372" }
-fortstd = { git = "https://github.com/lazy-fortran/fortstd.git", rev = "22083b07080f76f6e5799c140a67d3f323c1af1e" }
+fortui = { git = "https://github.com/lazy-fortran/fortui.git", rev = "ebace9d3ccc98fe41e13e83445164021fa7e50fb" }
+fortstd = { git = "https://github.com/lazy-fortran/fortstd.git", rev = "fc3b0300154a9578c0a0469ee87b922649a658ba" }

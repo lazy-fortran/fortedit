@@ -172,7 +172,7 @@ its code cells. Both use FortUI's `terminal` widget for terminal panels.
 | Input method composition in text fields and focused canvases | FortUI | open, [fortui#181](https://github.com/lazy-fortran/fortui/issues/181) |
 | Child processes with pipes for servers, extensions and agents | FortUI | open, [fortui#182](https://github.com/lazy-fortran/fortui/issues/182) |
 | Desktop windows on Wayland, macOS and Windows | FortUI's window layer (fortwin) and GPU layer (fortgfx) | open (Linux X11 works) |
-| Terminal panel | FortUI `terminal` widget | works on Linux in builds with `ENABLE_TERM` |
+| Terminal panel | FortUI `terminal` widget | works on Linux, macOS and Windows |
 
 ## Out of scope
 

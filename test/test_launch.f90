@@ -20,7 +20,7 @@ program test_launch
     call check(launch_mode(f) == MODE_GUI, "--gui wins")
     f = launch_facts_t(tty=.true., display=.true., forced="tty")
     call check(launch_mode(f) == MODE_TTY, "--tty wins")
-    call check(index(ipc_path(), "/fed-") > 0, "FIFO path per user and display")
+    call check(index(socket_path(), "/fed-") > 0, "a socket per user and display")
 
     if (failures > 0) error stop "launch tests failed"
     print '(a)', "launch tests passed"
