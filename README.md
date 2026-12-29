@@ -49,8 +49,9 @@ takes it, and typing the same letters keeps it.
   line at the beginning or the end of a block it is up to eight lines of that
   block, and each Tab takes one.
 - It appears 200 ms after the last key, and only if the model gives it a chance
-  of at least one in twenty. For a less likely one the status line changes from
-  `AI on` to `AI on Ctrl+Space`, and these keys show it.
+  of at least one in twenty. Of a less likely one only the words at its
+  beginning that are nearly certain appear. The status line then changes from
+  `AI on` to `AI on Ctrl+Space`, and these keys show all of it.
 - In Markdown and plain text suggestions come only on Ctrl+Space.
 - In Fortran the model also sees the types, constants and procedure headers the
   file uses from other modules of the project and of its fpm dependencies.

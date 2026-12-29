@@ -40,6 +40,11 @@ module fortedit_complete
     ! that differ from the original and 16 of 726 that agree. At -1.1 it hid 99
     ! that agree, among them most long lines.
     real, parameter :: LEAST_LOG_LIKELIHOOD = -3.0
+    ! Of a line that is left out, the whole words at its beginning that are
+    ! together at least this likely are shown: 18 of 35 such lines have some,
+    ! 13 of them right.
+    real, parameter :: SURE_LOG_LIKELIHOOD = -0.5
+    integer, parameter :: LEAST_SURE = 3
     ! Lines before the cursor. The first line sent stays the same while it is
     ! between LINES_LEAST and LINES_MOST away and MOST_BEFORE bytes are enough:
     ! the server reads again everything behind the first difference to the
@@ -216,7 +221,7 @@ contains
             else
                 call ui_wake_after(real(c%due - now))
             end if
-        else if (c%complete .and. .not. c%has_ahead .and. .not. is_waiting(c) .and. &
+        else if (c%complete .and. .not. (c%has_ahead .or. c%doubtful) .and. .not. is_waiting(c) .and. &
             len(rest_of(c)) > 0 .and. now >= c%not_before) then
             if (len_trim(rest_of_line(d)) == 0) call ask(c, d, .true., now)
         end if
@@ -371,6 +376,7 @@ contains
         c%shown = .false.
         c%line_known = .false.
         c%wanted = .false.
+        c%doubtful = .false.
         c%show_at = now
         if (.not. c%accepted) c%show_at = now + c%delay
         if (c%has_ahead) then
@@ -447,7 +453,8 @@ contains
     subroutine shape(c, d, text, whole, line_known, doubtful)
         !! The suggestion in the model's answer so far. `whole` becomes true
         !! with its end, `line_known` with the end of its first line, and
-        !! `doubtful` when that line is too unlikely to show.
+        !! `doubtful` when that line is too unlikely to show, at least beyond the
+        !! words `text` then has.
         type(completion_t), intent(in) :: c
         type(doc_t), intent(in) :: d
         character(len=:), allocatable, intent(out) :: text
@@ -496,6 +503,11 @@ contains
                     sum(c%likely(from:to)) < LEAST_LOG_LIKELIHOOD) then
                     doubtful = lines == 0
                     if (doubtful .and. .not. ended) exit
+                    if (doubtful) then
+                        k = sure_end(raw, c%likely, from, to)
+                        line_known = k > 0
+                        if (line_known) text = raw(:k)
+                    end if
                     whole = .true.
                     exit
                 end if
@@ -543,6 +555,26 @@ contains
             end do
         end associate
     end subroutine shape
+
+    pure integer function sure_end(raw, likely, from, to) result(last)
+        !! Last byte of the likely words that begin raw(from:to), 0 without any.
+        character(*), intent(in) :: raw
+        real, intent(in) :: likely(:)
+        integer, intent(in) :: from, to
+        real :: total
+        integer :: k
+        last = 0
+        total = likely(from)
+        do k = from, to - 1
+            if (total < SURE_LOG_LIKELIHOOD) exit
+            total = total + likely(k + 1)
+            if (is_word(raw(k:k)) .and. is_word(raw(k + 1:k + 1))) cycle
+            if (raw(k:k) /= " " .and. raw(k:k) /= TAB) last = k
+        end do
+        if (last > 0) then
+            if (len_trim(adjustl(raw(from:last))) < LEAST_SURE) last = 0
+        end if
+    end function sure_end
 
     pure logical function is_continued(line)
         character(*), intent(in) :: line
