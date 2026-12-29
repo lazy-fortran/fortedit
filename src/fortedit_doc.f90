@@ -6,6 +6,7 @@ module fortedit_doc
     use fortedit_buffer
     use fortedit_markdown, only: md_state_t, md_line
     use fortedit_fortran, only: is_fortran, is_fixed_form
+    use fortedit_format, only: format_end, format_all, LINE_LENGTH
     implicit none
     private
 
@@ -14,7 +15,7 @@ module fortedit_doc
         doc_has_selection, doc_delete_selection, doc_indent, doc_undo, doc_redo, doc_find, &
         doc_delete_line, doc_select_line, doc_select_word, doc_segments, doc_cursor_row, &
         doc_byte_at, doc_scroll, doc_follow, doc_states, doc_title, doc_goto, doc_line_width, &
-        cell_width, TAB_WIDTH, doc_set_language
+        cell_width, TAB_WIDTH, doc_set_language, doc_fit, doc_format, doc_is_formatted, text_behind
     integer, parameter, public :: MOVE_LEFT = 1, MOVE_RIGHT = 2, MOVE_WORD_LEFT = 3, &
         MOVE_WORD_RIGHT = 4, MOVE_HOME = 5, MOVE_END = 6, MOVE_DOC_START = 7, MOVE_DOC_END = 8
     integer, parameter :: TAB_WIDTH = 4
@@ -244,6 +245,10 @@ contains
         character(len=:), allocatable :: s, lead
         integer :: k, j
         call buf_break_group(d%b)
+        if (doc_is_formatted(d)) then
+            call fortran_newline(d)
+            return
+        end if
         s = d%b%lines(d%cur(1))%s
         k = verify(s, " " // achar(9))
         if (k == 0) k = len(s) + 1
@@ -267,6 +272,289 @@ contains
         call doc_insert(d, achar(10) // lead)
         d%last = LAST_OTHER
     end subroutine doc_newline
+
+    ! --- formatting of Fortran --------------------------------------------------------------------
+
+    pure logical function doc_is_formatted(d)
+        type(doc_t), intent(in) :: d
+        doc_is_formatted = d%fortran .and. .not. d%fixed_form
+    end function doc_is_formatted
+
+    subroutine fortran_newline(d)
+        !! Enter in Fortran: format the statement before the cursor, continue
+        !! it with `&` if it cannot end there, and indent the new line.
+        type(doc_t), intent(inout) :: d
+        character(len=:), allocatable :: before, rest, source, lines
+        integer :: first, lead, k, el, ec
+        logical :: ok, in_comment
+        call doc_delete_selection(d)
+        d%last = LAST_OTHER
+        associate (s => d%b%lines(d%cur(1))%s)
+            before = s(:d%cur(2) - 1)
+            rest = trim(adjustl(s(d%cur(2):)))
+        end associate
+        k = comment_start(before)
+        in_comment = k > 0
+        if (in_comment .and. len(rest) > 0) then
+            call buf_delete(d%b, d%cur(1), d%cur(2), d%cur(1), &
+                len(d%b%lines(d%cur(1))%s) + 1, d%cur)
+            call buf_insert(d%b, d%cur(1), d%cur(2), achar(10) // comment_lead(before, k) // rest, &
+                el, ec, d%cur)
+            call touched(d, d%cur(1))
+            call place(d, el, ec - len(rest))
+            return
+        end if
+        source = buf_text(d%b, 1, 1, d%cur(1), d%cur(2))
+        if (len_trim(before) > 0 .and. len(rest) > 0) then
+            if (scan(rest(1:1), "+-*/,)=<>%.") == 1 .and. &
+                before(len_trim(before):len_trim(before)) /= "&") source = source // " &"
+        end if
+        first = d%cur(1)
+        call format_end(source, first, lines, lead, ok, continue_open=.true.)
+        if (ok) then
+            call replace_to_cursor(d, first, lines)
+        else
+            lead = verify(before // "x", " ") - 1
+        end if
+        ! The blanks at the cursor would add to the indentation.
+        k = verify(d%b%lines(d%cur(1))%s(d%cur(2):) // "x", " " // achar(9)) - 1
+        call buf_delete(d%b, d%cur(1), d%cur(2), d%cur(1), d%cur(2) + k, d%cur)
+        call buf_insert(d%b, d%cur(1), d%cur(2), achar(10) // repeat(" ", lead), el, ec, d%cur)
+        call touched(d, d%cur(1))
+        call place(d, el, ec)
+        if (len(rest) > 0) call fit_indentation(d, len(d%b%lines(el)%s) + 1)
+    end subroutine fortran_newline
+
+    subroutine doc_fit(d)
+        !! After typing at the end of a line of Fortran: break it when it is too
+        !! long, and indent the end of a block as soon as it is one.
+        type(doc_t), intent(inout) :: d
+        character(len=:), allocatable :: before, lines
+        integer :: first, lead, k
+        logical :: ok
+        if (.not. doc_is_formatted(d) .or. doc_has_selection(d)) return
+        associate (s => d%b%lines(d%cur(1))%s)
+            if (len_trim(s(d%cur(2):)) > 0) return
+            before = s(:d%cur(2) - 1)
+        end associate
+        if (len_trim(before) > LINE_LENGTH) then
+            k = comment_start(before)
+            if (k > 0) then
+                call wrap_comment(d, k)
+                return
+            end if
+            first = d%cur(1)
+            call format_end(buf_text(d%b, 1, 1, d%cur(1), d%cur(2)), first, lines, lead, ok, &
+                continue_open=.false.)
+            ! Without a new line it only changed what is being typed.
+            if (.not. ok .or. count_lines(lines) == d%cur(1) - first + 1) return
+            lines = lines // repeat(" ", len(before) - len_trim(before))
+            call replace_to_cursor(d, first, lines)
+        else if (may_end_block(before)) then
+            call fit_indentation(d, d%cur(2))
+        end if
+    end subroutine doc_fit
+
+    subroutine doc_format(d, ok)
+        !! Format the selected lines, or everything, as one undo step.
+        type(doc_t), intent(inout) :: d
+        logical, intent(out) :: ok
+        character(len=:), allocatable :: source, lines, typed, rest
+        integer :: from, to, el, ec, lead, last_column
+        ok = doc_is_formatted(d)
+        if (.not. ok) return
+        from = 1
+        to = d%b%n
+        if (doc_has_selection(d)) then
+            from = min(d%anc(1), d%cur(1))
+            to = max(d%anc(1), d%cur(1))
+            if (to > from .and. merge(d%cur(2), d%anc(2), d%cur(1) == to) == 1) to = to - 1
+        end if
+        last_column = len(d%b%lines(to)%s) + 1
+        source = buf_text(d%b, 1, 1, to, last_column)
+        if (doc_has_selection(d)) then
+            call format_end(source, from, lines, lead, ok, continue_open=.false.)
+        else
+            call format_all(source, lines, ok)
+            if (ok .and. len(lines) > 0) lines = lines(:len(lines) - 1)
+        end if
+        if (.not. ok) return
+        source = buf_text(d%b, from, 1, to, last_column)
+        if (same(lines, source)) return
+        typed = ""
+        if (d%cur(1) >= from .and. d%cur(1) <= to) &
+            typed = buf_text(d%b, from, 1, d%cur(1), d%cur(2))
+        call buf_break_group(d%b)
+        call buf_delete(d%b, from, 1, to, last_column, d%cur)
+        call buf_insert(d%b, from, 1, lines, el, ec, d%cur)
+        call buf_break_group(d%b)
+        call touched(d, from)
+        d%last = LAST_OTHER
+        if (len(typed) > 0) then
+            call text_behind(typed, lines, rest, ok, broken=.true.)
+            if (ok) then
+                typed = lines(:len(lines) - len(rest))
+                call place(d, from + count_lines(typed) - 1, &
+                    len(typed) - index(typed, achar(10), back=.true.) + 1)
+            end if
+            ok = .true.
+        end if
+        el = min(d%cur(1), d%b%n)
+        call place(d, el, min(d%cur(2), len(d%b%lines(el)%s) + 1))
+    end subroutine doc_format
+
+    subroutine text_behind(typed, text, rest, ok, broken)
+        !! `rest` is what follows `typed` in `text`, where the blanks may differ.
+        !! With `broken` line ends and `&` may differ too.
+        character(*), intent(in) :: typed, text
+        character(len=:), allocatable, intent(out) :: rest
+        logical, intent(out) :: ok
+        logical, intent(in) :: broken
+        character(len=*), parameter :: NL = achar(10)
+        integer :: i, j
+        i = 1
+        ok = .false.
+        rest = ""
+        do j = 1, len(typed)
+            if (typed(j:j) == " " .or. typed(j:j) == achar(9)) then
+                ! Taken from the text only if nothing but blanks follows.
+                if (verify(typed(j:), " " // achar(9)) > 0) cycle
+                if (i <= len(text)) then
+                    if (text(i:i) == " ") i = i + 1
+                end if
+                cycle
+            end if
+            if (broken .and. (typed(j:j) == NL .or. typed(j:j) == "&")) cycle
+            do
+                if (i > len(text)) return
+                if (text(i:i) == typed(j:j)) exit
+                if (scan(text(i:i), " " // merge(NL // "&", "  ", broken)) == 0) return
+                i = i + 1
+            end do
+            i = i + 1
+        end do
+        rest = text(i:)
+        ok = .true.
+    end subroutine text_behind
+
+    subroutine replace_to_cursor(d, first, lines)
+        !! The cursor stands behind `lines`, which replace all from line `first`.
+        type(doc_t), intent(inout) :: d
+        integer, intent(in) :: first
+        character(*), intent(in) :: lines
+        integer :: el, ec
+        if (same(buf_text(d%b, first, 1, d%cur(1), d%cur(2)), lines)) return
+        call buf_delete(d%b, first, 1, d%cur(1), d%cur(2), d%cur)
+        call buf_insert(d%b, first, 1, lines, el, ec, d%cur)
+        call touched(d, first)
+        if (len(lines) == 0) then
+            el = first
+            ec = 1
+        end if
+        call place(d, el, ec)
+    end subroutine replace_to_cursor
+
+    subroutine fit_indentation(d, column)
+        !! Indent the line of the cursor as its text before `column` asks for.
+        type(doc_t), intent(inout) :: d
+        integer, intent(in) :: column
+        character(len=:), allocatable :: lines
+        integer :: l, first, next, old, new, el, ec
+        logical :: ok
+        l = d%cur(1)
+        first = l
+        call format_end(buf_text(d%b, 1, 1, l, column), first, lines, next, ok, &
+            continue_open=.false.)
+        if (.not. ok .or. first /= l) return
+        old = verify(d%b%lines(l)%s // "x", " ") - 1
+        new = verify(lines // "x", " ") - 1
+        if (old == new) return
+        if (new < old) then
+            call buf_delete(d%b, l, new + 1, l, old + 1, d%cur)
+        else
+            call buf_insert(d%b, l, old + 1, repeat(" ", new - old), el, ec, d%cur)
+        end if
+        call touched(d, l)
+        call place(d, l, max(1, d%cur(2) + new - old))
+    end subroutine fit_indentation
+
+    pure logical function may_end_block(before) result(r)
+        !! The line begins like a statement that stands further left than the
+        !! block before it, or did before its last character.
+        character(*), intent(in) :: before
+        character(len=8) :: t
+        integer :: k
+        t = adjustl(before)
+        do k = 1, len(t)
+            if (t(k:k) >= "A" .and. t(k:k) <= "Z") t(k:k) = achar(iachar(t(k:k)) + 32)
+        end do
+        r = t(:3) == "end" .or. t(:4) == "else" .or. t(:4) == "case" .or. t(:4) == "rank" .or. &
+            t(:7) == "type is" .or. t(:8) == "class is" .or. t(:8) == "class de" .or. t == "contains"
+    end function may_end_block
+
+    pure integer function comment_start(s) result(k)
+        !! Column of the `!` of a comment line, 0 for other lines and directives.
+        character(*), intent(in) :: s
+        k = verify(s, " " // achar(9))
+        if (k == 0) return
+        if (s(k:k) /= "!" .or. index(s(k:min(len(s), k + 5)), "$") > 0) k = 0
+    end function comment_start
+
+    pure function comment_lead(s, k) result(lead)
+        !! For the next line of the comment line `s`: `!>` goes on with `!!`.
+        character(*), intent(in) :: s
+        integer, intent(in) :: k
+        character(len=:), allocatable :: lead
+        integer :: n
+        n = verify(s(k:) // "x", "!") - 1
+        lead = s(:k - 1) // repeat("!", n)
+        if (k + n <= len(s)) then
+            if (n == 1 .and. scan(s(k + n:k + n), "<>") == 1) lead = lead // "!"
+        end if
+        lead = lead // " "
+    end function comment_lead
+
+    subroutine wrap_comment(d, start)
+        type(doc_t), intent(inout) :: d
+        integer, intent(in) :: start
+        character(len=:), allocatable :: s, lead, lines
+        integer :: k, l
+        s = d%b%lines(d%cur(1))%s(:d%cur(2) - 1)
+        lead = comment_lead(s, start)
+        lines = ""
+        do while (len_trim(s) > LINE_LENGTH)
+            k = index(s(:LINE_LENGTH + 1), " ", back=.true.)
+            if (len_trim(s(:max(0, k))) <= len_trim(lead)) exit
+            l = len_trim(s(:k))
+            lines = lines // s(:l) // achar(10)
+            s = lead // s(k + 1:)
+        end do
+        if (len(lines) > 0) call replace_to_cursor(d, d%cur(1), lines // s)
+    end subroutine wrap_comment
+
+    subroutine place(d, l, c)
+        type(doc_t), intent(inout) :: d
+        integer, intent(in) :: l, c
+        d%cur = [l, c]
+        d%anc = d%cur
+        d%want_x = -1
+    end subroutine place
+
+    pure integer function count_lines(text) result(n)
+        character(*), intent(in) :: text
+        integer :: k
+        n = 1
+        do k = 1, len(text)
+            if (text(k:k) == achar(10)) n = n + 1
+        end do
+    end function count_lines
+
+    pure logical function same(a, b)
+        !! Blanks at the end count, unlike with ==.
+        character(*), intent(in) :: a, b
+        same = len(a) == len(b)
+        if (same) same = a == b
+    end function same
 
     pure integer function marker_end(s, k) result(j)
         !! Byte after a list marker ("- ", "* ", "+ ", "1. ", "> ", task box)

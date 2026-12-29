@@ -171,9 +171,9 @@ program test_complete
     ok = complete_accept(c, d, ACCEPT_LINE, now)
     call look()
     call check(ok .and. buf_all_text(d%b) == "x = foo(a, b)" // nl // "end", "accepted")
-    call check(complete_text(c) == nl // "  y = 2", "the next one shows at once")
+    call check(complete_text(c) == nl // "y = 2", "the next one shows at once, indented")
     ok = complete_accept(c, d, ACCEPT_LINE, now)
-    call check(buf_all_text(d%b) == "x = foo(a, b)" // nl // "  y = 2" // nl // "end", &
+    call check(buf_all_text(d%b) == "x = foo(a, b)" // nl // "y = 2" // nl // "end", &
         "a new line accepted")
     call doc_undo(d)
     call check(buf_all_text(d%b) == "x = foo(a, b)" // nl // "end", "one undo step each")
@@ -232,9 +232,33 @@ program test_complete
     call open_doc("  if (a) then" // nl // "    b = 1" // nl // "  end if", 2, 10)
     call new_line_answered("c = 1\n   d = 2\n")
     call check(complete_text(c) == "c = 1", "a line further left ends the block")
-    call open_doc("  do i = 1, n" // nl // "  x = 3" // nl // "  y = 4", 1, 14)
-    call new_line_answered("  a = 1\n  end do\n\n  z = 5")
-    call check(complete_text(c) == "  a = 1" // nl // "  end do", "below the head of a block")
+    call open_doc("program p" // nl // "  do i = 1, n" // nl // "  x = 3" // nl // "  y = 4", 2, 14)
+    call new_line_answered("a = 1\n  end do\n\n  z = 5")
+    call check(complete_text(c) == "a = 1" // nl // "  end do", "below the head of a block")
+
+    ! The suggestion stands as it will be formatted: broken where it is too
+    ! long. Taken line by line it stays, also when the end of a block moves.
+    call open_doc("", 1, 1)
+    call typed("x = ")
+    call wait()
+    call answer(repeat("long_function_name(a,b) + ", 4) // "c\n")
+    call wait()
+    call wait()
+    call check(complete_text(c) == repeat("long_function_name(a, b) + ", 3) // "&" // nl // &
+        "    long_function_name(a, b) + c", "a long line broken")
+    call typed("long")
+    call check(index(complete_text(c), "_function_name(a, b) + long") == 1, "and typed along")
+    call open_doc("do i = 1, n" // nl // "    b(i) = 1", 2, 13)
+    call new_line_answered("end do\nx = 1\n")
+    call check(asked == 2, "asked ahead of the end of a block")
+    call answer("\nx = 1\n")
+    call look()
+    ok = complete_accept(c, d, ACCEPT_LINE, now + 1d0)
+    call doc_fit(d)
+    call look()
+    call check(buf_all_text(d%b) == "do i = 1, n" // nl // "    b(i) = 1" // nl // "end do", &
+        "the end of a block moves to its place")
+    call check(complete_text(c) == nl // "x = 1", "and the suggestion goes on")
     call open_doc("", 1, 1)
     call new_line_answered("a\nb\nc\nd\ne\nf\ng\nh\ni\nj\n")
     call check(complete_text(c) == "a" // nl // "b" // nl // "c" // nl // "d" // nl // "e" // nl // &

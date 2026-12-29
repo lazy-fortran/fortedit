@@ -34,11 +34,26 @@ the window. Closing the window keeps unsaved changes for the next start.
 | Ctrl+X, Ctrl+C, Ctrl+V | cut, copy, paste (the whole line without a selection) |
 | Ctrl+A, Ctrl+L, Ctrl+D | select all, line, word |
 | Ctrl+Shift+K | delete line |
+| Alt+Shift+F or Ctrl+Shift+I | format the Fortran file, or the selected lines |
 | Tab, Ctrl+Right (Option+Right on macOS), Esc | accept a line or a word of the suggestion, dismiss it |
 | Ctrl+Space (also on macOS) | ask for a suggestion |
 | Ctrl+E | suggestions by themselves on or off |
 | Ctrl+=, Ctrl+-, Ctrl+0 | text size in the window |
 | Ctrl+Q | quit; in the terminal with unsaved changes, press again to discard them |
+
+## Formatting
+
+Free-form Fortran is formatted while you type, by
+[fortfmt](https://github.com/lazy-fortran/fortfmt), with the indentation of the
+file (4 in a new one) and at most 88 characters in a line.
+
+- Enter formats the statement before the cursor and indents the new line. A
+  statement that cannot end there, such as `call f(a,`, gets its `&`.
+- A line that gets too long is broken with `&`, a comment at a blank.
+- `end`, `else`, `case` and `contains` move to their place as soon as they are
+  typed.
+- Suggestions are formatted the same way before they appear.
+- Other lines change only with Alt+Shift+F. Saving formats nothing.
 
 ## Suggestions
 

@@ -14,7 +14,9 @@ module fortedit_complete
         json_key_string, json_key_int, json_key_bool, json_to_string
     use fortstd_json_parse, only: json_extract_string
     use fortedit_buffer, only: buf_text, utf8_next
-    use fortedit_doc, only: doc_t, doc_insert, doc_has_selection
+    use fortedit_doc, only: doc_t, doc_insert, doc_has_selection, doc_is_formatted, &
+        text_behind
+    use fortedit_format, only: format_end
     use fortedit_context, only: context_t, context_search, context_update
     use fortedit_fortran, only: opens_block, closes_block
     implicit none
@@ -87,7 +89,7 @@ module fortedit_complete
         ! What the file uses from others.
         type(context_t) :: context
         ! The document at the last look.
-        integer :: doc = 0, version = -1, at(2) = 0, lines = 0, behind = 0
+        integer :: doc = 0, version = -1, at(2) = 0, lines = 0, behind = 0, lead = 0
     end type completion_t
 
 contains
@@ -345,6 +347,7 @@ contains
         c%version = d%b%version
         c%at = d%cur
         c%lines = d%b%n
+        c%lead = lead_of(d%b%lines(d%cur(1))%s)
         c%behind = len(d%b%lines(d%cur(1))%s) - d%cur(2)
     end subroutine remember
 
@@ -354,18 +357,61 @@ contains
         type(completion_t), intent(inout) :: c
         type(doc_t), intent(in) :: d
         character(len=:), allocatable :: text, typed
+        integer :: at(2), moved
         along = .false.
         text = rest_of(c)
         if (len(text) == 0 .or. doc_has_selection(d)) return
-        if (d%cur(1) < c%at(1) .or. (d%cur(1) == c%at(1) .and. d%cur(2) <= c%at(2))) return
+        if (c%at(1) > d%b%n) return
+        ! The end of a block moves to the left as soon as it is typed.
+        at = c%at
+        moved = lead_of(d%b%lines(at(1))%s) - c%lead
+        if (moved < 0 .or. c%lead < at(2) - 1) at(2) = max(1, at(2) + moved)
+        if (d%cur(1) < at(1) .or. (d%cur(1) == at(1) .and. d%cur(2) <= at(2))) return
         if (d%b%n - c%lines /= d%cur(1) - c%at(1)) return
         if (len(d%b%lines(d%cur(1))%s) - d%cur(2) /= c%behind) return
-        if (c%at(2) > len(d%b%lines(c%at(1))%s) + 1) return
-        typed = buf_text(d%b, c%at(1), c%at(2), d%cur(1), d%cur(2))
+        if (at(2) > len(d%b%lines(at(1))%s) + 1) return
+        typed = buf_text(d%b, at(1), at(2), d%cur(1), d%cur(2))
         if (len(typed) > len(text)) return
         along = text(1:len(typed)) == typed
         if (along) c%used = c%used + len(typed)
     end function typed_along
+
+    pure integer function lead_of(line)
+        character(*), intent(in) :: line
+        lead_of = verify(line // "x", " " // TAB) - 1
+    end function lead_of
+
+    function formatted(c, d, text) result(new)
+        !! The suggestion as Fortran is formatted when typed, so that it stays as
+        !! shown when accepted and goes on when typed: too long lines broken,
+        !! the lines after the first one indented.
+        type(completion_t), intent(in) :: c
+        type(doc_t), intent(in) :: d
+        character(len=:), allocatable, intent(in) :: text
+        character(len=:), allocatable :: new
+        character(len=:), allocatable :: used, rest, before, lines
+        integer :: first, lead
+        logical :: ok
+        new = text
+        if (len_trim(text) == 0 .or. .not. doc_is_formatted(d)) return
+        if (len_trim(rest_of_line(d)) > 0) return
+        used = ""
+        rest = text
+        if (.not. c%for_ahead .and. c%used > 0) then
+            used = c%full(:c%used)
+            call text_behind(used, text, rest, ok, broken=.false.)
+            if (.not. ok) return
+        end if
+        before = buf_text(d%b, 1, 1, d%cur(1), d%cur(2))
+        if (c%for_ahead) before = before // rest_of(c)
+        first = d%cur(1)
+        call format_end(before // rest, first, lines, lead, ok, continue_open=.false.)
+        if (.not. ok) return
+        before = buf_text(d%b, first, 1, d%cur(1), d%cur(2))
+        if (c%for_ahead) before = before // rest_of(c)
+        call text_behind(before, lines, rest, ok, broken=.false.)
+        if (ok .and. len(rest) > 0) new = used // rest
+    end function formatted
 
     subroutine advance(c, now)
         !! The suggestion is used up: what was fetched ahead takes its place.
@@ -423,6 +469,7 @@ contains
         whole = .not. is_waiting(c)
         call shape(c, d, text, whole, found, doubtful)
         if (whole) call net_stream_close(c%stream)
+        if (whole .or. found) text = formatted(c, d, text)
         if (.not. c%for_ahead) then
             c%full = text
             c%complete = whole
@@ -485,7 +532,12 @@ contains
                     return
                 end if
             end if
-            base = verify(before // "x", " " // TAB) - 1
+            base = lead_of(before)
+            if (doc_is_formatted(d) .and. d%cur(1) > 1) then
+                ! Below the head of a block its end belongs to the suggestion.
+                if (opens_block(d%b%lines(d%cur(1) - 1)%s)) &
+                    base = min(base, lead_of(d%b%lines(d%cur(1) - 1)%s))
+            end if
             lines = 0
             do
                 ended = k > 0 .or. whole
