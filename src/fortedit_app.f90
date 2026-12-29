@@ -67,7 +67,8 @@ contains
         call ui_set_window_margin(0.0)
         allocate(docs(8))
         ! A page may not ask another server than its own.
-        if (.not. web) call complete_start(completion, sys_env("FED_COMPLETION"))
+        if (.not. web) call complete_start(completion, sys_env("FED_COMPLETION"), &
+            sys_env("FED_COMPLETION_AUTO"), sys_env("FED_COMPLETION_DELAY"))
         if (instance) then
             listening = ui_instance_listen(socket_path())
         end if
@@ -193,6 +194,8 @@ contains
             if (len(message) > 0) left = left // "   " // message
             right = "Ln " // itoa(docs(active)%cur(1)) // ", Col " // itoa(column()) // "   " // &
                 language()
+            if (len(complete_state(completion, docs(active), ui_time())) > 0) &
+                right = right // "   " // complete_state(completion, docs(active), ui_time())
             if (touch) then
                 right = itoa(docs(active)%cur(1)) // ":" // itoa(column())
                 call draw_bar(grid, grid%rows, left, right, pal, &
@@ -528,6 +531,8 @@ contains
             call edit(7)
         case ("d")
             call edit(8)
+        case ("e")
+            call complete_toggle(completion, docs(active))
         case ("k")
             if (shift) call edit(9)
         case ("=", "+")
@@ -676,7 +681,7 @@ contains
                 call doc_delete_forward(d, word)
             case (KEY_TAB)
                 if (.not. shift) then
-                    if (complete_accept(completion, d)) return
+                    if (complete_accept(completion, d, ACCEPT_LINE, ui_time())) return
                 end if
                 call doc_indent(d, shift)
             case (KEY_ARROW_LEFT)
@@ -686,6 +691,9 @@ contains
                     call doc_move(d, merge(MOVE_WORD_LEFT, MOVE_LEFT, word), shift)
                 end if
             case (KEY_ARROW_RIGHT)
+                if (word .and. .not. shift) then
+                    if (complete_accept(completion, d, ACCEPT_WORD, ui_time())) return
+                end if
                 if (mac_cmd) then
                     call doc_move(d, MOVE_END, shift)
                 else

@@ -5,7 +5,7 @@ module fortedit_fortran
     implicit none
     private
 
-    public :: fortran_line, is_fortran, is_fixed_form
+    public :: fortran_line, is_fortran, is_fixed_form, opens_block, closes_block
     ! The colours are those of Markdown classes that look right for them.
     integer, parameter, public :: FT_TEXT = MD_TEXT, FT_KEYWORD = MD_MARK, FT_TYPE = MD_MATH, &
         FT_STRING = MD_CODE, FT_NUMBER = MD_LIST, FT_DIRECTIVE = MD_HTML, FT_COMMENT = MD_COMMENT
@@ -50,6 +50,50 @@ contains
         dot = index(path, ".", back=.true.)
         if (dot > index(path, "/", back=.true.)) ext = lower(path(dot + 1:))
     end function extension
+
+    pure logical function opens_block(line)
+        !! The lines below `line` belong to it: a Fortran block or comment, or
+        !! a line that ends like a block in other languages.
+        character(*), intent(in) :: line
+        character(len=:), allocatable :: t, first
+        integer :: k
+        t = trim(adjustl(lower(line)))
+        opens_block = .false.
+        if (len(t) == 0) return
+        opens_block = scan(t(len(t):), "&{:(") > 0 .or. scan(t(1:1), "!#") > 0
+        if (opens_block .or. closes_block(t)) return
+        ! A construct may have a name: "outer: do i = 1, n".
+        k = index(t, ": ")
+        if (k > 1) then
+            if (word_end(t, 1) == k - 1) t = adjustl(t(k + 1:))
+        end if
+        first = t(:max(1, word_end(t, 1)))
+        opens_block = index(" do select associate block interface critical where forall ", &
+            " " // first // " ") > 0 .or. ends_with(t, "then") .or. &
+            (first == "type" .and. index(t, "type(") /= 1 .and. index(t, "type (") /= 1)
+        if (opens_block) return
+        ! Headers of procedures, with any prefix before.
+        k = index(" " // t, " subroutine ")
+        if (k == 0) k = index(" " // t, " function ")
+        if (k > 0) opens_block = scan(t(:k), "='""") == 0 .and. ends_with(t, ")")
+    end function opens_block
+
+    pure logical function closes_block(line)
+        !! `line` ends a Fortran block or the part of one before it.
+        character(*), intent(in) :: line
+        character(len=:), allocatable :: t
+        t = adjustl(lower(line)) // " "
+        closes_block = index(t, "end ") == 1 .or. index(t, "enddo") == 1 .or. &
+            index(t, "endif") == 1 .or. index(t, "else") == 1 .or. index(t, "case") == 1 .or. &
+            index(t, "contains ") == 1 .or. index(t, "}") == 1
+    end function closes_block
+
+    pure logical function ends_with(t, word)
+        character(*), intent(in) :: t, word
+        ends_with = .false.
+        if (len_trim(t) >= len(word)) &
+            ends_with = t(len_trim(t) - len(word) + 1:len_trim(t)) == word
+    end function ends_with
 
     pure subroutine fortran_line(s, fixed, cls)
         !! Classes of the bytes of line `s`.

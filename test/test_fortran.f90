@@ -23,6 +23,16 @@ program test_fortran
     call line("      call foo", "......kkkk....", .true.)
     call check(is_fortran("/a.b/x.F90") .and. is_fortran("x.f") .and. .not. is_fortran("x.md") &
         .and. .not. is_fortran("/a.f90/x"), "file names")
+    call check(opens_block("  outer: do i = 1, n") .and. opens_block("if (a) THEN") .and. &
+        opens_block("  pure real function f(x)") .and. opens_block("type :: t") .and. &
+        opens_block("! sum of all") .and. opens_block("call f(a, &") .and. &
+        opens_block("select case (k)"), "heads of blocks")
+    call check(.not. opens_block("type(t) :: a") .and. .not. opens_block("if (a) x = 1") .and. &
+        .not. opens_block("end function f") .and. .not. opens_block("s = 'a function (b)'") .and. &
+        .not. opens_block("done = 1") .and. .not. opens_block(""), "no heads of blocks")
+    call check(closes_block("  END DO") .and. closes_block("else if (a) then") .and. &
+        closes_block("end") .and. closes_block("contains") .and. .not. closes_block("ending = 1") &
+        .and. .not. closes_block(""), "ends of blocks")
     call check(is_fixed_form("x.f") .and. .not. is_fixed_form("x.f90"), "fixed form")
 
     if (failures > 0) error stop "fortran tests failed"
