@@ -311,7 +311,7 @@ program test_complete
     call wait()
     call answer("a", logprob="-0.1")
     call answer("\n", logprob="-0.1")
-    call answer("b", logprob="-3e0")
+    call answer("b", logprob="-4e0")
     call answer("\n", logprob="-0.1")
     call wait()
     call wait()
