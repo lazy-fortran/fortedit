@@ -35,10 +35,11 @@ module fortedit_complete
     real, parameter :: SHOW_DELAY = 0.2
     ! Nobody reads a suggestion faster: a Tab that comes earlier indents.
     double precision, parameter :: READING_TIME = 0.25d0
-    ! Lines less likely than this are left out. Of 300 places in Fortran
-    ! sources and 240 calls of procedures from other files it hides 111 of 247
-    ! wrong and 12 of 293 right suggestions.
-    real, parameter :: LEAST_LOG_LIKELIHOOD = -1.1
+    ! Lines less likely than this are left out. Of 1192 suggestions of
+    ! Qwen2.5-Coder 14B in Fortran, C, Python and formulas it hides 195 of 466
+    ! that differ from the original and 16 of 726 that agree. At -1.1 it hid 99
+    ! that agree, among them most long lines.
+    real, parameter :: LEAST_LOG_LIKELIHOOD = -3.0
     ! Lines before the cursor. The first line sent stays the same while it is
     ! between LINES_LEAST and LINES_MOST away and MOST_BEFORE bytes are enough:
     ! the server reads again everything behind the first difference to the
@@ -162,11 +163,12 @@ contains
     end function automatic
 
     logical function is_prose(d)
+        !! LaTeX counts as code, for its formulas and commands.
         type(doc_t), intent(in) :: d
         integer :: k
         is_prose = d%markdown
         k = index(d%name, ".", back=.true.)
-        if (k > 0) is_prose = is_prose .or. any(d%name(k:) == [character(4) :: ".tex", ".rst", ".org"])
+        if (k > 0) is_prose = is_prose .or. any(d%name(k:) == [character(4) :: ".rst", ".org", ".txt"])
     end function is_prose
 
     subroutine complete_update(c, d, doc, now)
@@ -618,6 +620,7 @@ contains
         if (len(before) > MOST_BEFORE) before = before(utf8_next(before, &
             len(before) - MOST_BEFORE):)
         if (is_ahead) before = before // rest_of(c)
+        if (c%first_line == 1) before = name_comment(d%name) // before
         last = min(d%b%n, d%cur(1) + LINES_AFTER)
         behind = buf_text(d%b, d%cur(1), d%cur(2), last, len(d%b%lines(last)%s) + 1)
         if (len(behind) > MOST_AFTER) then
@@ -651,6 +654,30 @@ contains
         call net_stream_open(c%stream, c%url, body=json_to_string(jb))
         if (c%stream%status == NET_UNSUPPORTED) c%not_before = now + SERVER_PAUSE
     end subroutine ask
+
+    pure function name_comment(name) result(text)
+        !! The file name as a comment line. On the first lines of a file nothing
+        !! else tells the model the language.
+        character(*), intent(in) :: name
+        character(len=:), allocatable :: text
+        integer :: k
+        text = ""
+        k = index(name, ".", back=.true.)
+        if (k == 0) return
+        select case (name(k + 1:))
+        case ("f90", "F90", "f95", "f03", "f08", "f18")
+            text = "! "
+        case ("c", "h", "cpp", "hpp", "cc", "cu", "js", "ts", "go", "rs", "java")
+            text = "// "
+        case ("py", "sh", "jl", "toml", "yml", "yaml", "cmake")
+            text = "# "
+        case ("tex", "sty", "cls", "bib", "m")
+            text = "% "
+        case default
+            return
+        end select
+        text = text // name // NL
+    end function name_comment
 
     subroutine choose_first_line(c, d)
         type(completion_t), intent(inout) :: c

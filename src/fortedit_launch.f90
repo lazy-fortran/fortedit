@@ -1,13 +1,13 @@
 module fortedit_launch
     !! Where `fed` opens files: the terminal it runs in, or the desktop window.
-    !! The desktop is used only when the person typing can see it, which ssh
+    !! A running window is used only when the person typing can see it, which ssh
     !! sessions, also inside tmux, cannot.
     use fortedit_sys, only: sys_env, sys_isatty, socket_path
     implicit none
     private
 
     public :: launch_facts_t, launch_mode, gather_facts, socket_path
-    integer, parameter, public :: MODE_TTY = 1, MODE_GUI = 2
+    integer, parameter, public :: MODE_TTY = 1, MODE_GUI = 2, MODE_RUNNING = 3
 
     type :: launch_facts_t
         ! "--gui" or "--tty" given, else empty.
@@ -26,8 +26,9 @@ module fortedit_launch
 contains
 
     pure integer function launch_mode(f) result(mode)
-        !! MODE_GUI or MODE_TTY. Without a terminal ("Open with" on the
-        !! desktop) the window is the only choice.
+        !! Without a terminal ("Open with" on the desktop) the window is the
+        !! only choice. MODE_RUNNING is the window if one runs already, else
+        !! the terminal.
         type(launch_facts_t), intent(in) :: f
         if (f%forced == "gui") then
             mode = MODE_GUI
@@ -38,7 +39,7 @@ contains
         else if (f%ssh .or. f%tmux_remote) then
             mode = MODE_TTY
         else if (f%display) then
-            mode = MODE_GUI
+            mode = MODE_RUNNING
         else
             mode = MODE_TTY
         end if

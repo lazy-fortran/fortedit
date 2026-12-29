@@ -88,7 +88,7 @@ version. They come later through FortUI's text runs (FortUI U3).
 
 | Situation | Result |
 |---|---|
-| Terminal on the desktop | Tabs in the running window, or a new window detached from the terminal |
+| Terminal on the desktop | Tabs in the running window, else edits in the terminal |
 | ssh session, also inside tmux attached over ssh | Edits in the terminal |
 | No display | Edits in the terminal |
 | No terminal ("Open with" on the desktop) | The window |

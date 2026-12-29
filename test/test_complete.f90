@@ -142,7 +142,7 @@ program test_complete
     call check(asked == 0, "nothing is asked while keys come")
     call wait()
     call check(asked == 1, "asked after the pause")
-    call check(field("input_prefix") == "x = f", "the text before the cursor")
+    call check(field("input_prefix") == "! a.f90" // nl // "x = f", "the text before the cursor")
     call check(field("input_suffix") == nl // "end", "the text behind the cursor")
 
     ! The answer appears once its line is known and the keys rest.
@@ -160,7 +160,8 @@ program test_complete
 
     ! What follows is fetched ahead, as if the suggestion were accepted.
     call check(asked == 2, "asked ahead")
-    call check(field("input_prefix") == "x = foo(a, b)", "ahead: behind the suggestion")
+    call check(field("input_prefix") == "! a.f90" // nl // "x = foo(a, b)", &
+        "ahead: behind the suggestion")
     call answer("\n  y = 2\n")
     call look()
 
@@ -286,7 +287,7 @@ program test_complete
     call typed("a")
     call wait()
     call answer("b", logprob="-0.7")
-    call answer(" + c", logprob="-0.3")
+    call answer(" + c", logprob="-2.2")
     call answer("\n", logprob="-5")
     call wait()
     call wait()
@@ -295,7 +296,7 @@ program test_complete
     call typed("a")
     call wait()
     call answer("b", logprob="-0.7")
-    call answer(" + c", logprob="-0.5")
+    call answer(" + c", logprob="-2.4")
     call answer("\n", logprob="-0.1")
     call wait()
     call wait()
@@ -348,7 +349,7 @@ program test_complete
 
     ! Prose asks only on request, and the switch holds for its kind of text.
     call open_doc("", 1, 1)
-    d%name = "paper.tex"
+    d%name = "notes.rst"
     call typed("a")
     call wait()
     call check(asked == 0 .and. complete_state(c, d, now) == "AI on Ctrl+Space", "prose is quiet")
@@ -356,6 +357,12 @@ program test_complete
     call typed("b")
     call wait()
     call check(asked == 1 .and. complete_state(c, d, now) == "AI on", "until switched on")
+    call open_doc("", 1, 1)
+    d%name = "paper.tex"
+    call typed("a")
+    call wait()
+    call check(asked == 1 .and. field("input_prefix") == "% paper.tex" // nl // "a", &
+        "LaTeX is asked by itself, with the name of the file")
     d%name = "a.f90"
     call complete_toggle(c, d)
     call typed("c")

@@ -7,7 +7,7 @@ program test_launch
     type(launch_facts_t) :: f
 
     f = launch_facts_t(tty=.true., display=.true.)
-    call check(launch_mode(f) == MODE_GUI, "terminal on the desktop opens the window")
+    call check(launch_mode(f) == MODE_RUNNING, "terminal on the desktop uses only a running window")
     f = launch_facts_t(tty=.true., display=.false.)
     call check(launch_mode(f) == MODE_TTY, "no display edits in the terminal")
     f = launch_facts_t(tty=.true., display=.true., ssh=.true.)
