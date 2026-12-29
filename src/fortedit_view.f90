@@ -8,6 +8,7 @@ module fortedit_view
     use fortui_frame, only: CELL_CURSOR, CELL_BAR
     use fortedit_buffer, only: utf8_next, utf8_decode
     use fortedit_markdown
+    use fortedit_fortran, only: fortran_line
     use fortedit_doc
     implicit none
     private
@@ -240,6 +241,8 @@ contains
                 if (d%markdown) then
                     st = d%states(l)
                     call md_line(s, l == 1, st, cls)
+                else if (d%fortran) then
+                    call fortran_line(s, d%fixed_form, cls)
                 end if
                 ! Matches of the search on this line, marked in `cls` as -1.
                 if (len(needle) > 0) then
