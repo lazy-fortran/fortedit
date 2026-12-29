@@ -1,20 +1,28 @@
 module fortedit_complete
     !! Suggestions for the text at the cursor from a model server that fills in
     !! the middle (POST /infill of llama.cpp), streamed while the user types.
-    !! A suggestion ends with its first line that is not blank. While it stands
-    !! the text after it is fetched, so accepting one shows the next at once.
+    !! A suggestion is the rest of the line. It goes on to the end of a
+    !! statement that is continued, and to the end of the block where the cursor
+    !! is on a new line that begins or ends one: there it moves no text the user
+    !! works on. Lines the model itself holds for unlikely are left out. While a
+    !! suggestion stands the text after it is fetched, so accepting one shows
+    !! the next at once.
     use fortui, only: net_stream_t, net_stream_open, net_stream_next, net_stream_close, &
         ui_wake_after, NET_PENDING, NET_OPEN, NET_FAILED, NET_UNSUPPORTED
     use fortstd_json_build, only: json_builder_t, json_new, json_object_start, json_object_end, &
+        json_key, json_array_start, json_array_end, &
         json_key_string, json_key_int, json_key_bool, json_to_string
     use fortstd_json_parse, only: json_extract_string
     use fortedit_buffer, only: buf_text, utf8_next
     use fortedit_doc, only: doc_t, doc_insert, doc_has_selection
+    use fortedit_context, only: context_t, context_search, context_update
+    use fortedit_fortran, only: opens_block, closes_block
     implicit none
     private
 
     public :: completion_t, complete_start, complete_update, complete_accept, complete_drop, &
-        complete_now, complete_text, COMPLETE_URL
+        complete_now, complete_text, complete_toggle, complete_state, COMPLETE_URL
+    integer, parameter, public :: ACCEPT_LINE = 1, ACCEPT_WORD = 2
 
     character(len=*), parameter :: COMPLETE_URL = "http://127.0.0.1:8080/infill"
     character(len=1), parameter :: NL = achar(10), TAB = achar(9), CR = achar(13)
@@ -22,55 +30,144 @@ module fortedit_complete
     ! Seconds without a key before asking, and without a server before trying again.
     real, parameter :: TYPING_PAUSE = 0.05
     double precision, parameter :: SERVER_PAUSE = 10d0
+    ! Seconds after the last key before a suggestion appears, so that none
+    ! flickers between two keys.
+    real, parameter :: SHOW_DELAY = 0.2
+    ! Nobody reads a suggestion faster: a Tab that comes earlier indents.
+    double precision, parameter :: READING_TIME = 0.25d0
+    ! Lines less likely than this are left out. Of 300 places in Fortran
+    ! sources and 240 calls of procedures from other files it hides 111 of 247
+    ! wrong and 12 of 293 right suggestions.
+    real, parameter :: LEAST_LOG_LIKELIHOOD = -1.1
     ! Lines before the cursor. The first line sent stays the same while it is
     ! between LINES_LEAST and LINES_MOST away and MOST_BEFORE bytes are enough:
     ! the server reads again everything behind the first difference to the
-    ! request before.
-    integer, parameter :: LINES_LEAST = 32, LINES_USUAL = 192, LINES_MOST = 320
+    ! request before. 64, 192 and 400 lines gave 196, 195 and 195 right
+    ! suggestions of 300, 64 instead of 16 lines behind the cursor 198.
+    integer, parameter :: LINES_LEAST = 32, LINES_USUAL = 64, LINES_MOST = 192
     integer, parameter :: LINES_AFTER = 16
-    integer, parameter :: MOST_BEFORE = 16000, MOST_AFTER = 4000, MOST_TOKENS = 48
+    integer, parameter :: MOST_BEFORE = 8000, MOST_AFTER = 4000, MOST_TOKENS = 160, MOST_LINES = 8
 
     type :: completion_t
         logical :: on = .false.
+        ! Suggestions without being asked, in code and in prose.
+        logical :: in_code = .true., in_prose = .false.
+        real :: delay = SHOW_DELAY
         character(len=:), allocatable :: url
         ! The suggestion at the cursor, of which the user typed `used` bytes.
         character(len=:), allocatable :: full
         integer :: used = 0
         logical :: complete = .false.
+        ! It appears at `show_at` once a line is known, and did `shown_at`.
+        logical :: shown = .false.
+        double precision :: show_at = 0d0, shown_at = 0d0
+        ! The user asked for this one: it appears whatever its likelihood.
+        logical :: wanted = .false.
+        ! A line of it is known; a part was accepted now, or before.
+        logical :: line_known = .false., accepted = .false., chained = .false.
+        ! Its first line is unlikely and waits in `raw` for a request.
+        logical :: doubtful = .false.
         ! What follows the suggestion, once it is known.
         character(len=:), allocatable :: ahead
         logical :: has_ahead = .false.
         ! The open request: for the cursor, or for the text ahead.
         type(net_stream_t) :: stream
         character(len=:), allocatable :: raw
-        logical :: for_ahead = .false.
+        ! Log-likelihood of each piece of `raw`, at its first byte.
+        real, allocatable :: likely(:)
+        logical :: for_ahead = .false., many = .false.
         double precision :: due = -1d0, not_before = 0d0
         integer :: first_line = 0
+        ! What the file uses from others.
+        type(context_t) :: context
         ! The document at the last look.
         integer :: doc = 0, version = -1, at(2) = 0, lines = 0, behind = 0
     end type completion_t
 
 contains
 
-    subroutine complete_start(c, setting)
+    subroutine complete_start(c, setting, automatic, delay)
         !! `setting` is the address of the server, "off", or empty for a
-        !! server on this computer.
+        !! server on this computer. `automatic` is "off" for suggestions only on
+        !! request, `delay` the milliseconds before one appears.
         type(completion_t), intent(inout) :: c
-        character(*), intent(in) :: setting
+        character(*), intent(in) :: setting, automatic, delay
+        integer :: ms, stat
         c%on = setting /= "off"
         c%url = setting
         if (len(setting) == 0) c%url = COMPLETE_URL
+        c%in_code = automatic /= "off"
+        c%in_prose = .false.
+        c%delay = SHOW_DELAY
+        if (len(delay) > 0) then
+            read(delay, *, iostat=stat) ms
+            if (stat == 0 .and. ms >= 0) c%delay = real(ms) / 1000.0
+        end if
         call forget(c)
     end subroutine complete_start
 
     function complete_text(c) result(text)
-        !! What the suggestion adds at the cursor, empty without one.
+        !! What the suggestion adds at the cursor, empty while none is shown.
+        type(completion_t), intent(in) :: c
+        character(len=:), allocatable :: text
+        text = ""
+        if (c%shown) text = rest_of(c)
+    end function complete_text
+
+    function rest_of(c) result(text)
         type(completion_t), intent(in) :: c
         character(len=:), allocatable :: text
         text = ""
         if (.not. allocated(c%full)) return
         if (c%used < len(c%full)) text = c%full(c%used + 1:)
-    end function complete_text
+    end function rest_of
+
+    function complete_state(c, d, now) result(text)
+        !! For the status line: whether suggestions come by themselves, and
+        !! what became of a request.
+        type(completion_t), intent(in) :: c
+        type(doc_t), intent(in) :: d
+        double precision, intent(in) :: now
+        character(len=:), allocatable :: text
+        text = ""
+        if (.not. c%on) return
+        text = "AI on Ctrl+Space"
+        if (automatic(c, d) .and. .not. c%doubtful) text = "AI on"
+        if (now < c%not_before) then
+            text = "AI: no server"
+        else if (c%wanted .and. .not. c%complete) then
+            text = "AI ..."
+        else if (c%wanted .and. len(rest_of(c)) == 0) then
+            text = "AI: nothing"
+        end if
+    end function complete_state
+
+    subroutine complete_toggle(c, d)
+        !! Suggestions by themselves on or off, for code or for prose,
+        !! whichever `d` is.
+        type(completion_t), intent(inout) :: c
+        type(doc_t), intent(in) :: d
+        call complete_drop(c)
+        if (is_prose(d)) then
+            c%in_prose = .not. c%in_prose
+        else
+            c%in_code = .not. c%in_code
+        end if
+    end subroutine complete_toggle
+
+    logical function automatic(c, d)
+        type(completion_t), intent(in) :: c
+        type(doc_t), intent(in) :: d
+        automatic = merge(c%in_prose, c%in_code, is_prose(d))
+    end function automatic
+
+    logical function is_prose(d)
+        type(doc_t), intent(in) :: d
+        integer :: k
+        is_prose = d%markdown
+        k = index(d%name, ".", back=.true.)
+        if (k > 0) is_prose = is_prose .or. any(d%name(k:) == [character(4) :: ".tex", ".rst", ".org"])
+    end function is_prose
 
     subroutine complete_update(c, d, doc, now)
         !! Once in every frame, after its input: follow the edits of document
@@ -79,22 +176,35 @@ contains
         type(doc_t), intent(in) :: d
         integer, intent(in) :: doc
         double precision, intent(in) :: now
+        logical :: whole
         if (.not. c%on) return
         if (doc /= c%doc) then
             call complete_drop(c)
             c%first_line = 0
         else if (d%b%version /= c%version) then
             if (typed_along(c, d)) then
-                if (len(complete_text(c)) == 0 .and. c%complete) call advance(c, now)
+                if (.not. (c%shown .or. c%accepted)) c%show_at = now + c%delay
+                if (len(rest_of(c)) == 0 .and. c%complete) call advance(c, now)
             else
                 call complete_drop(c)
-                if (has_room(d)) c%due = now + TYPING_PAUSE
+                if (has_room(d) .and. automatic(c, d)) then
+                    c%due = now + min(TYPING_PAUSE, c%delay)
+                    c%show_at = now + c%delay
+                end if
             end if
         else if (any(d%cur /= c%at) .or. doc_has_selection(d)) then
             call complete_drop(c)
         end if
+        c%accepted = .false.
+        if (d%fortran) then
+            if (.not. context_search(c%context, d%b%path)) call ui_wake_after(0.0)
+        end if
         call remember(c, d, doc)
         call receive(c, d, now)
+        if (c%doubtful .and. c%wanted) then
+            whole = .true.
+            call shape(c, d, c%full, whole, c%line_known, c%doubtful)
+        end if
         if (c%due >= 0d0) then
             if (now < c%not_before) then
                 c%due = -1d0
@@ -105,28 +215,86 @@ contains
                 call ui_wake_after(real(c%due - now))
             end if
         else if (c%complete .and. .not. c%has_ahead .and. .not. is_waiting(c) .and. &
-            len(complete_text(c)) > 0 .and. now >= c%not_before) then
+            len(rest_of(c)) > 0 .and. now >= c%not_before) then
             if (len_trim(rest_of_line(d)) == 0) call ask(c, d, .true., now)
+        end if
+        if (.not. c%shown .and. len(rest_of(c)) > 0 .and. (c%complete .or. c%line_known)) then
+            if (now >= c%show_at) then
+                c%shown = .true.
+                c%shown_at = now
+            else
+                call ui_wake_after(real(c%show_at - now))
+            end if
         end if
     end subroutine complete_update
 
-    logical function complete_accept(c, d)
-        !! Insert the suggestion as one undo step. False without one.
-        type(completion_t), intent(in) :: c
+    logical function complete_accept(c, d, how, now)
+        !! Insert the next line or word of the suggestion as one undo step.
+        !! False without one, and for a Tab that was meant to indent.
+        type(completion_t), intent(inout) :: c
         type(doc_t), intent(inout) :: d
+        integer, intent(in) :: how
+        double precision, intent(in) :: now
         character(len=:), allocatable :: text
         text = complete_text(c)
         complete_accept = len(text) > 0 .and. all(d%cur == c%at) .and. d%b%version == c%version
-        if (complete_accept) call doc_insert(d, text)
+        if (.not. complete_accept) return
+        if (how == ACCEPT_LINE .and. .not. (c%chained .or. c%wanted) .and. &
+            now - c%shown_at < READING_TIME .and. &
+            len_trim(d%b%lines(d%cur(1))%s(:d%cur(2) - 1)) == 0) then
+            complete_accept = .false.
+            return
+        end if
+        c%accepted = .true.
+        c%chained = .true.
+        call doc_insert(d, text(:piece_end(text, how)))
     end function complete_accept
+
+    pure integer function piece_end(text, how) result(to)
+        !! Last byte of the first line that is not blank, or of the first word
+        !! or run of other characters.
+        character(*), intent(in) :: text
+        integer, intent(in) :: how
+        integer :: from, k
+        character(len=*), parameter :: BLANKS = " " // TAB // CR // NL
+        from = max(1, verify(text, BLANKS))
+        if (how == ACCEPT_LINE) then
+            k = index(text(from:), NL)
+        else if (is_word(text(from:from))) then
+            do k = 1, len(text) - from + 1
+                if (.not. is_word(text(from + k - 1:from + k - 1))) exit
+            end do
+        else
+            do k = 1, len(text) - from + 1
+                if (is_word(text(from + k - 1:from + k - 1)) .or. &
+                    scan(text(from + k - 1:from + k - 1), BLANKS) > 0) exit
+            end do
+        end if
+        to = len(text)
+        if (k > 0) to = min(to, from + k - 2)
+    end function piece_end
+
+    pure logical function is_word(ch)
+        character(len=1), intent(in) :: ch
+        is_word = (ch >= "0" .and. ch <= "9") .or. (ch >= "A" .and. ch <= "Z") .or. &
+            (ch >= "a" .and. ch <= "z") .or. ch == "_" .or. iachar(ch) >= 128
+    end function is_word
 
     subroutine complete_now(c, now)
         !! Ask at the cursor without an edit before.
         type(completion_t), intent(inout) :: c
         double precision, intent(in) :: now
+        if (c%doubtful) then
+            ! The answer is there already.
+            c%wanted = .true.
+            c%show_at = now
+            return
+        end if
         call complete_drop(c)
         c%not_before = 0d0
         c%due = now
+        c%show_at = now
+        c%wanted = c%on
     end subroutine complete_now
 
     subroutine complete_drop(c)
@@ -144,10 +312,23 @@ contains
         c%complete = .false.
         c%ahead = ""
         c%has_ahead = .false.
-        c%raw = ""
+        call empty_raw(c)
         c%for_ahead = .false.
         c%due = -1d0
+        c%shown = .false.
+        c%accepted = .false.
+        c%chained = .false.
+        c%line_known = .false.
+        c%wanted = .false.
+        c%doubtful = .false.
     end subroutine forget
+
+    subroutine empty_raw(c)
+        type(completion_t), intent(inout) :: c
+        c%raw = ""
+        if (allocated(c%likely)) deallocate(c%likely)
+        allocate(c%likely(0))
+    end subroutine empty_raw
 
     subroutine remember(c, d, doc)
         type(completion_t), intent(inout) :: c
@@ -167,7 +348,7 @@ contains
         type(doc_t), intent(in) :: d
         character(len=:), allocatable :: text, typed
         along = .false.
-        text = complete_text(c)
+        text = rest_of(c)
         if (len(text) == 0 .or. doc_has_selection(d)) return
         if (d%cur(1) < c%at(1) .or. (d%cur(1) == c%at(1) .and. d%cur(2) <= c%at(2))) return
         if (d%b%n - c%lines /= d%cur(1) - c%at(1)) return
@@ -185,6 +366,11 @@ contains
         double precision, intent(in) :: now
         c%full = ""
         c%used = 0
+        c%shown = .false.
+        c%line_known = .false.
+        c%wanted = .false.
+        c%show_at = now
+        if (.not. c%accepted) c%show_at = now + c%delay
         if (c%has_ahead) then
             c%full = c%ahead
             c%ahead = ""
@@ -194,7 +380,7 @@ contains
             c%complete = .false.
         else
             c%complete = .false.
-            c%due = now
+            if (c%accepted .or. c%in_code) c%due = now
         end if
     end subroutine advance
 
@@ -208,11 +394,18 @@ contains
         type(doc_t), intent(in) :: d
         double precision, intent(in) :: now
         character(len=:), allocatable :: event, piece, text
-        logical :: found, whole
+        real, allocatable :: weight(:)
+        logical :: found, whole, doubtful
         if (.not. is_waiting(c)) return
         do while (net_stream_next(c%stream, event))
             call json_extract_string(event, "content", piece, found)
-            if (found) c%raw = c%raw // piece
+            if (.not. found .or. len(piece) == 0) cycle
+            c%raw = c%raw // piece
+            allocate(weight(len(piece)))
+            weight = 0.0
+            weight(1) = log_likelihood(event)
+            c%likely = [c%likely, weight]
+            deallocate(weight)
         end do
         if (c%stream%status == NET_FAILED) then
             call forget(c)
@@ -220,61 +413,171 @@ contains
             return
         end if
         whole = .not. is_waiting(c)
-        call shape(c%raw, d, c%for_ahead, text, whole)
+        call shape(c, d, text, whole, found, doubtful)
         if (whole) call net_stream_close(c%stream)
         if (.not. c%for_ahead) then
             c%full = text
             c%complete = whole
+            c%line_known = found
+            c%doubtful = doubtful
         else if (whole) then
             c%ahead = text
             c%has_ahead = .true.
         end if
     end subroutine receive
 
-    subroutine shape(raw, d, is_ahead, text, whole)
-        !! The suggestion in the model's answer so far: up to the end of its
-        !! first line that is not blank. `whole` becomes true with that end.
-        character(*), intent(in) :: raw
+    pure real function log_likelihood(event) result(value)
+        !! Of the piece of text in `event`, 0 from a server that sends none.
+        !! In JSON no text contains the name with these quotes.
+        character(*), intent(in) :: event
+        character(len=*), parameter :: NAME = '"logprob":'
+        integer :: from, to, stat
+        value = 0.0
+        from = index(event, NAME)
+        if (from == 0) return
+        from = from + len(NAME)
+        to = scan(event(from:), ",}")
+        if (to < 2) return
+        read(event(from:from + to - 2), *, iostat=stat) value
+        if (stat /= 0) value = 0.0
+    end function log_likelihood
+
+    subroutine shape(c, d, text, whole, line_known, doubtful)
+        !! The suggestion in the model's answer so far. `whole` becomes true
+        !! with its end, `line_known` with the end of its first line, and
+        !! `doubtful` when that line is too unlikely to show.
+        type(completion_t), intent(in) :: c
         type(doc_t), intent(in) :: d
-        logical, intent(in) :: is_ahead
         character(len=:), allocatable, intent(out) :: text
         logical, intent(inout) :: whole
-        character(len=:), allocatable :: rest, next
-        integer :: from, to, k
+        logical, intent(out) :: line_known, doubtful
+        character(len=*), parameter :: BLANKS = " " // TAB // CR
+        character(len=:), allocatable :: rest, next, line
+        integer :: from, to, k, lines, base
+        logical :: ended
         text = ""
-        from = 1
-        do
-            k = index(raw(from:), NL)
-            to = len(raw)
-            if (k > 0) to = from + k - 2
-            if (verify(raw(from:to), " " // TAB // CR) > 0) exit
-            if (k == 0) return
-            from = from + k
-        end do
-        if (k > 0) whole = .true.
+        line_known = .false.
+        doubtful = .false.
         rest = rest_of_line(d)
-        if (from > 1 .and. .not. is_ahead) then
-            ! A new line is worth showing only behind a finished one.
-            if (len_trim(rest) > 0 .or. len_trim(d%b%lines(d%cur(1))%s) == 0) then
-                whole = .true.
-                return
-            end if
-        end if
-        if (whole) to = from - 1 + verify(raw(from:to), " " // TAB // CR, back=.true.)
-        ! The line that stands below already is no suggestion.
         next = next_line(d)
-        associate (line => raw(from:to))
-            if (from > 1 .and. len(next) > 0) then
-                if (index(next, trim(adjustl(line))) == 1 .and. &
-                    (.not. whole .or. next == trim(adjustl(line)))) return
+        associate (raw => c%raw, before => d%b%lines(d%cur(1))%s(:d%cur(2) - 1))
+            from = 1
+            do
+                k = index(raw(from:), NL)
+                to = merge(len(raw), from + k - 2, k == 0)
+                if (verify(raw(from:to), BLANKS) > 0) exit
+                if (k == 0) return
+                from = from + k
+            end do
+            if (from > 1 .and. .not. c%for_ahead) then
+                ! A new line is worth showing only behind a finished one.
+                if (len_trim(rest) > 0 .or. len_trim(before) == 0) then
+                    whole = .true.
+                    return
+                end if
             end if
-            k = len(line)
-            if (len_trim(rest) > 0 .and. k >= len_trim(rest)) then
-                if (line(k - len_trim(rest) + 1:) == trim(rest)) to = to - len_trim(rest)
-            end if
+            base = verify(before // "x", " " // TAB) - 1
+            lines = 0
+            do
+                ended = k > 0 .or. whole
+                line = raw(from:to)
+                if (ended) line = line(:verify(line, BLANKS, back=.true.))
+                ! The line that stands below already is no suggestion.
+                if ((from > 1 .or. lines > 0) .and. len(next) > 0) then
+                    if (index(next, trim(adjustl(line))) == 1 .and. &
+                        (.not. ended .or. next == trim(adjustl(line)))) then
+                        whole = whole .or. ended
+                        exit
+                    end if
+                end if
+                if (.not. (c%wanted .and. .not. c%for_ahead) .and. &
+                    sum(c%likely(from:to)) < LEAST_LOG_LIKELIHOOD) then
+                    doubtful = lines == 0
+                    if (doubtful .and. .not. ended) exit
+                    whole = .true.
+                    exit
+                end if
+                if (.not. ended) then
+                    ! The beginning of the first line serves typing along.
+                    if (lines == 0) text = raw(:to)
+                    exit
+                end if
+                if (lines == 0 .and. len_trim(rest) > 0) then
+                    k = len(line) - len_trim(rest)
+                    if (k >= 0) then
+                        if (line(k + 1:) == trim(rest)) line = line(:k)
+                    end if
+                    text = raw(:from - 1) // line
+                    line_known = .true.
+                    whole = .true.
+                    exit
+                end if
+                text = raw(:from - 1) // line
+                lines = lines + 1
+                line_known = .true.
+                if (k == 0 .or. lines == MOST_LINES) then
+                    whole = .true.
+                    exit
+                end if
+                if (.not. c%many .and. .not. (d%fortran .and. is_continued(line))) then
+                    whole = .true.
+                    exit
+                end if
+                from = to + 2
+                k = index(raw(from:), NL)
+                to = merge(len(raw), from + k - 2, k == 0)
+                ! The block ends with a blank line or with less indentation.
+                if (from > len(raw)) exit
+                k = verify(raw(from:to), " " // TAB)
+                if (k == 0) then
+                    whole = whole .or. index(raw(from:), NL) > 0
+                    exit
+                end if
+                if (k - 1 < base) then
+                    whole = .true.
+                    exit
+                end if
+                k = index(raw(from:), NL)
+            end do
         end associate
-        text = raw(1:to)
     end subroutine shape
+
+    pure logical function is_continued(line)
+        character(*), intent(in) :: line
+        is_continued = .false.
+        if (len_trim(line) > 0) is_continued = line(len_trim(line):len_trim(line)) == "&"
+    end function is_continued
+
+    logical function takes_many(c, d, is_ahead)
+        !! A new line that begins or ends a block, or a request by the user.
+        type(completion_t), intent(in) :: c
+        type(doc_t), intent(in) :: d
+        logical, intent(in) :: is_ahead
+        character(len=:), allocatable :: above, below
+        integer :: k, column
+        takes_many = c%wanted .and. .not. is_ahead
+        if (takes_many) return
+        associate (line => d%b%lines(d%cur(1))%s)
+            if (.not. is_ahead .and. len_trim(line) > 0) return
+            above = ""
+            if (is_ahead) then
+                above = c%full(index(c%full, NL, back=.true.) + 1:)
+                if (index(c%full, NL) == 0) above = line(:d%cur(2) - 1) // rest_of(c)
+            end if
+            do k = d%cur(1), max(1, d%cur(1) - LINES_AFTER), -1
+                if (len_trim(above) > 0) exit
+                above = d%b%lines(k)%s
+            end do
+            column = verify(above // "x", " " // TAB)
+        end associate
+        below = ""
+        do k = d%cur(1) + 1, d%b%n
+            below = d%b%lines(k)%s
+            if (len_trim(below) > 0) exit
+        end do
+        takes_many = len_trim(below) == 0 .or. verify(below // "x", " " // TAB) < column .or. &
+            opens_block(above) .or. closes_block(below)
+    end function takes_many
 
     function rest_of_line(d) result(rest)
         type(doc_t), intent(in) :: d
@@ -309,11 +612,12 @@ contains
         type(json_builder_t) :: jb
         character(len=:), allocatable :: before, behind
         integer :: last, k
+        c%many = takes_many(c, d, is_ahead)
         call choose_first_line(c, d)
         before = buf_text(d%b, c%first_line, 1, d%cur(1), d%cur(2))
         if (len(before) > MOST_BEFORE) before = before(utf8_next(before, &
             len(before) - MOST_BEFORE):)
-        if (is_ahead) before = before // complete_text(c)
+        if (is_ahead) before = before // rest_of(c)
         last = min(d%b%n, d%cur(1) + LINES_AFTER)
         behind = buf_text(d%b, d%cur(1), d%cur(2), last, len(d%b%lines(last)%s) + 1)
         if (len(behind) > MOST_AFTER) then
@@ -324,12 +628,25 @@ contains
         call json_object_start(jb)
         call json_key_string(jb, "input_prefix", before)
         call json_key_string(jb, "input_suffix", behind)
+        if (d%fortran) then
+            call context_update(c%context, d%b)
+            if (len(c%context%text) > 0) then
+                call json_key(jb, "input_extra")
+                call json_array_start(jb)
+                call json_object_start(jb)
+                call json_key_string(jb, "filename", "modules.f90")
+                call json_key_string(jb, "text", c%context%text)
+                call json_object_end(jb)
+                call json_array_end(jb)
+            end if
+        end if
         call json_key_int(jb, "n_predict", MOST_TOKENS)
         call json_key_int(jb, "temperature", 0)
+        call json_key_int(jb, "n_probs", 1)
         call json_key_bool(jb, "cache_prompt", .true.)
         call json_key_bool(jb, "stream", .true.)
         call json_object_end(jb)
-        c%raw = ""
+        call empty_raw(c)
         c%for_ahead = is_ahead
         call net_stream_open(c%stream, c%url, body=json_to_string(jb))
         if (c%stream%status == NET_UNSUPPORTED) c%not_before = now + SERVER_PAUSE
@@ -340,9 +657,10 @@ contains
         type(doc_t), intent(in) :: d
         integer :: distance, bytes
         distance = d%cur(1) - c%first_line
-        if (c%first_line >= 1 .and. distance <= LINES_MOST .and. &
-            (distance >= LINES_LEAST .or. (c%first_line == 1 .and. distance >= 0))) then
-            if (bytes_from(c%first_line) <= MOST_BEFORE) return
+        if (c%first_line >= 1 .and. distance >= 0 .and. distance <= LINES_MOST) then
+            bytes = bytes_from(c%first_line)
+            if (bytes <= MOST_BEFORE .and. (distance >= LINES_LEAST .or. &
+                bytes >= MOST_BEFORE / 4 .or. c%first_line == 1)) return
         end if
         ! Half of the bytes, so that the next lines fit without another choice.
         c%first_line = max(1, d%cur(1) - LINES_USUAL)

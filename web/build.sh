@@ -10,6 +10,6 @@ out=${1:-$root/build/web}
 mkdir -p "$out"
 export FORTUI_WEB_SOURCES="$root/web/fortedit_sys_web.f90 $root/src/fortedit_buffer.f90 \
 $root/src/fortedit_markdown.f90 $root/src/fortedit_fortran.f90 $root/src/fortedit_doc.f90 $root/src/fortedit_view.f90 \
-$root/src/fortedit_complete.f90 $root/src/fortedit_app.f90"
+$root/src/fortedit_context.f90 $root/src/fortedit_complete.f90 $root/src/fortedit_app.f90"
 "$ui/web/build.sh" "$root/web/main.f90" "$out"
 rm -rf "$out/obj"

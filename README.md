@@ -34,29 +34,48 @@ opens the window. Closing the window keeps unsaved changes for the next start.
 | Ctrl+X, Ctrl+C, Ctrl+V | cut, copy, paste (the whole line without a selection) |
 | Ctrl+A, Ctrl+L, Ctrl+D | select all, line, word |
 | Ctrl+Shift+K | delete line |
-| Tab, Esc | accept or dismiss the suggestion |
+| Tab, Ctrl+Right (Option+Right on macOS), Esc | accept a line or a word of the suggestion, dismiss it |
 | Ctrl+Space (also on macOS) | ask for a suggestion |
+| Ctrl+E | suggestions by themselves on or off |
 | Ctrl+=, Ctrl+-, Ctrl+0 | text size in the window |
 | Ctrl+Q | quit; in the terminal with unsaved changes, press again to discard them |
 
 ## Suggestions
 
-While you type at the end of a line, `fed` shows in grey how it may go on. Tab
-inserts it, and typing the same letters keeps it. The suggestions come from a
-model on a [llama.cpp](https://github.com/ggml-org/llama.cpp) server that
-offers `/infill`, for example
+While you type at the end of a line, `fed` shows in grey how it goes on. Tab
+takes it, and typing the same letters keeps it.
+
+- A suggestion is the rest of the line, or of the statement with `&`. On a new
+  line at the beginning or the end of a block it is up to eight lines of that
+  block, and each Tab takes one.
+- It appears 200 ms after the last key, and only if the model gives it a chance
+  of at least one in three. For a less likely one the status line changes from
+  `AI on` to `AI on Ctrl+Space`, and these keys show it.
+- In Markdown, LaTeX and plain text suggestions come only on Ctrl+Space.
+- In Fortran the model also sees the types, constants and procedure headers the
+  file uses from other modules of the project and of its fpm dependencies.
+- A Tab within 250 ms after a suggestion appeared on an empty line indents.
+
+| Setting | |
+|---|---|
+| `FED_COMPLETION` | address of the server, by default `http://127.0.0.1:8080/infill`, or `off` |
+| `FED_COMPLETION_AUTO=off` | suggestions only on Ctrl+Space, until Ctrl+E |
+| `FED_COMPLETION_DELAY` | milliseconds without a key before one appears |
+
+The suggestions come from a model on a
+[llama.cpp](https://github.com/ggml-org/llama.cpp) server that offers `/infill`,
+for example
 
 ```sh
 llama-server -m Qwen3-Coder-30B-A3B-Instruct-UD-Q4_K_XL.gguf -c 32768 -b 8192 --port 8080
 ```
 
 `-b 8192` matters: the server uses at most three quarters of it for the text
-before the cursor. If that is less than `fed` sends (up to 16 kB), the server
+before the cursor. If that is less than `fed` sends (up to 8 kB), the server
 reads all of it again at every key.
 
-`FED_COMPLETION` is the address of the server, by default
-`http://127.0.0.1:8080/infill`, or `off`. The text around the cursor goes to
-that server. The browser version has no suggestions.
+The text around the cursor goes to that server. The browser version has no
+suggestions.
 
 ## Build and install
 

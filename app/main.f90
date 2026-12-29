@@ -108,10 +108,13 @@ contains
             "Keys (Cmd on macOS for Ctrl): Ctrl+S save, Ctrl+O open, Ctrl+N new tab,", &
             "Ctrl+W close tab, Ctrl+Q quit, Ctrl+F find, Ctrl+G go to line,", &
             "Ctrl+Z undo, Ctrl+Y redo, Ctrl+PageDown/PageUp or Alt+1..9 switch tabs,", &
-            "Tab accept the grey suggestion, Esc dismiss it.", &
+            "Tab accept a line of the grey suggestion, Ctrl+Right a word, Esc dismiss it,", &
+            "Ctrl+Space ask for one, Ctrl+E switch them on or off.", &
             "", &
             "FED_COMPLETION: address of the llama.cpp server for suggestions, or off", &
-            "(default " // COMPLETE_URL // ")."
+            "(default " // COMPLETE_URL // ").", &
+            "FED_COMPLETION_AUTO=off: suggestions only on Ctrl+Space.", &
+            "FED_COMPLETION_DELAY: milliseconds without a key before one appears (200)."
     end subroutine usage
 
     subroutine absolute_paths()
