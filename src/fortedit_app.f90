@@ -192,7 +192,7 @@ contains
             if (buf_dirty(docs(active)%b)) left = left // merge(" *         ", " [modified]", touch)
             if (len(message) > 0) left = left // "   " // message
             right = "Ln " // itoa(docs(active)%cur(1)) // ", Col " // itoa(column()) // "   " // &
-                merge("Markdown", "Text    ", docs(active)%markdown)
+                language()
             if (touch) then
                 right = itoa(docs(active)%cur(1)) // ":" // itoa(column())
                 call draw_bar(grid, grid%rows, left, right, pal, &
@@ -202,6 +202,13 @@ contains
             end if
         end if
     end subroutine compose
+
+    function language() result(name)
+        character(len=:), allocatable :: name
+        name = "Text"
+        if (docs(active)%markdown) name = "Markdown"
+        if (docs(active)%fortran) name = "Fortran"
+    end function language
 
     integer function column()
         integer :: seg, x
@@ -410,7 +417,7 @@ contains
                 else
                     d%name = "untitled"
                 end if
-                d%markdown = .true.
+                call doc_set_language(d, path)
                 d%b%saved = -1
                 call add_doc(d)
                 if (.not. web) call sys_remove(file)
@@ -993,6 +1000,7 @@ contains
         call buf_save(docs(active)%b, ok, path)
         if (ok) then
             docs(active)%name = path(index(path, "/", back=.true.) + 1:)
+            call doc_set_language(docs(active), path)
             message = "Saved " // path
         else
             message = "Could not save " // path

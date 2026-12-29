@@ -5,6 +5,7 @@ module fortedit_doc
     !! screen rows.
     use fortedit_buffer
     use fortedit_markdown, only: md_state_t, md_line
+    use fortedit_fortran, only: is_fortran, is_fixed_form
     implicit none
     private
 
@@ -13,7 +14,7 @@ module fortedit_doc
         doc_has_selection, doc_delete_selection, doc_indent, doc_undo, doc_redo, doc_find, &
         doc_delete_line, doc_select_line, doc_select_word, doc_segments, doc_cursor_row, &
         doc_byte_at, doc_scroll, doc_follow, doc_states, doc_title, doc_goto, doc_line_width, &
-        cell_width, TAB_WIDTH
+        cell_width, TAB_WIDTH, doc_set_language
     integer, parameter, public :: MOVE_LEFT = 1, MOVE_RIGHT = 2, MOVE_WORD_LEFT = 3, &
         MOVE_WORD_RIGHT = 4, MOVE_HOME = 5, MOVE_END = 6, MOVE_DOC_START = 7, MOVE_DOC_END = 8
     integer, parameter :: TAB_WIDTH = 4
@@ -29,7 +30,7 @@ module fortedit_doc
         ! Highlighting state before each line, valid up to line `valid`.
         type(md_state_t), allocatable :: states(:)
         integer :: valid = 0
-        logical :: markdown = .true.
+        logical :: markdown = .true., fortran = .false., fixed_form = .false.
         integer :: last = LAST_OTHER
         character(len=:), allocatable :: name
     end type doc_t
@@ -44,7 +45,7 @@ contains
         logical, intent(out) :: ok
         call buf_load(d%b, path, ok)
         d%name = basename(path)
-        d%markdown = is_markdown(path)
+        call doc_set_language(d, path)
         allocate(d%states(64))
     end subroutine doc_open
 
@@ -71,6 +72,14 @@ contains
         k = index(path, "/", back=.true.)
         name = path(k + 1:)
     end function basename
+
+    subroutine doc_set_language(d, path)
+        type(doc_t), intent(inout) :: d
+        character(*), intent(in) :: path
+        d%markdown = is_markdown(path)
+        d%fortran = is_fortran(path)
+        d%fixed_form = is_fixed_form(path)
+    end subroutine doc_set_language
 
     pure logical function is_markdown(path)
         character(*), intent(in) :: path

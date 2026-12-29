@@ -6,7 +6,7 @@ starting directory of Ctrl+O. The same program edits in a window on the desktop
 and inside a terminal. Language support, previews and AI agents will come as
 extensions through [forthost](https://github.com/lazy-fortran/forthost).
 
-The first version edits Markdown and plain text with highlighting.
+It highlights Markdown and Fortran (free and fixed form).
 [DESIGN.md](DESIGN.md) describes the editor and [PLAN.md](PLAN.md) the
 delivery order.
 
