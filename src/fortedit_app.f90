@@ -498,7 +498,8 @@ contains
             command = .true.
             return
         end if
-        ! Alt+Shift+F as in other editors. macOS types a character with Option.
+        ! As in other editors, but terminals send neither this one nor
+        ! Ctrl+Shift+I: there it is Ctrl+R. macOS types a character with Option.
         if (iand(p%mods, MOD_ALT) /= 0 .and. .not. ctrl .and. (p%code == iachar("F") .or. &
             (shift .and. c == iachar("f")) .or. (p%mac .and. p%code == 207))) then
             call format_now()
@@ -542,6 +543,8 @@ contains
             call complete_toggle(completion, docs(active))
         case ("k")
             if (shift) call edit(9)
+        case ("r")
+            call format_now()
         case ("i")
             if (shift) call format_now()
         case ("=", "+")

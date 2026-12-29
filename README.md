@@ -34,7 +34,7 @@ the window. Closing the window keeps unsaved changes for the next start.
 | Ctrl+X, Ctrl+C, Ctrl+V | cut, copy, paste (the whole line without a selection) |
 | Ctrl+A, Ctrl+L, Ctrl+D | select all, line, word |
 | Ctrl+Shift+K | delete line |
-| Alt+Shift+F or Ctrl+Shift+I | format the Fortran file, or the selected lines |
+| Ctrl+R (in the window also Alt+Shift+F, Ctrl+Shift+I) | format the Fortran file, or the selected lines |
 | Tab, Ctrl+Right (Option+Right on macOS), Esc | accept a line or a word of the suggestion, dismiss it |
 | Ctrl+Space (also on macOS) | ask for a suggestion |
 | Ctrl+E | suggestions by themselves on or off |
@@ -53,7 +53,7 @@ file (4 in a new one) and at most 88 characters in a line.
 - `end`, `else`, `case` and `contains` move to their place as soon as they are
   typed.
 - Suggestions are formatted the same way before they appear.
-- Other lines change only with Alt+Shift+F. Saving formats nothing.
+- Other lines change only with Ctrl+R. Saving formats nothing.
 
 ## Suggestions
 
