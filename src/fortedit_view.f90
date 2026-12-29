@@ -17,7 +17,7 @@ module fortedit_view
     type :: palette_t
         integer(int32) :: bg, fg, gutter, gutter_bg, line_bg, sel_bg, find_bg, bar_bg, bar_fg, &
             tab_bg, tab_active_bg, tab_fg, tab_active_fg, accent, warn
-        integer(int32) :: cls_fg(0:MD_CLASSES - 1)
+        integer(int32) :: cls_fg(0:MD_CLASSES - 1), ghost_fg
         integer :: cls_attr(0:MD_CLASSES - 1)
     end type palette_t
 
@@ -54,6 +54,7 @@ contains
             p%tab_active_fg = ui_rgba(236, 236, 232)
             p%accent = ui_rgba(110, 170, 255)
             p%warn = ui_rgba(240, 180, 90)
+            p%ghost_fg = ui_rgba(112, 116, 126)
             p%cls_fg = p%fg
             p%cls_fg(MD_HEADING) = ui_rgba(130, 180, 255)
             p%cls_fg(MD_MARK) = ui_rgba(90, 130, 200)
@@ -90,6 +91,7 @@ contains
             p%tab_active_fg = ui_rgba(20, 20, 24)
             p%accent = ui_rgba(30, 100, 210)
             p%warn = ui_rgba(170, 100, 0)
+            p%ghost_fg = ui_rgba(150, 153, 162)
             p%cls_fg = p%fg
             p%cls_fg(MD_HEADING) = ui_rgba(20, 80, 170)
             p%cls_fg(MD_MARK) = ui_rgba(90, 130, 200)
@@ -190,21 +192,23 @@ contains
         g%attr(a + 1:a + g%cols) = 0
     end subroutine fill_row
 
-    subroutine draw_text(g, d, p, row0, nrows, focused, query)
+    subroutine draw_text(g, d, p, row0, nrows, focused, query, ghost)
         !! The document's text on rows row0 .. row0+nrows-1, with the cursor,
-        !! the selection and the matches of `query`.
+        !! the selection and the matches of `query`. The suggestion `ghost`
+        !! appears at the cursor as if it were text.
         type(grid_t), intent(inout) :: g
         type(doc_t), intent(inout) :: d
         type(palette_t), intent(in) :: p
         integer, intent(in) :: row0, nrows
         logical, intent(in) :: focused
-        character(*), intent(in) :: query
+        character(*), intent(in) :: query, ghost
         integer, allocatable :: starts(:), cls(:)
         type(md_state_t) :: st
         integer :: gw, w, l, seg, n, row, i, last, x, cw, k, cp, j, lo(2), hi(2), q
+        integer :: from, to, real_rows, cursor_at
         logical :: in_sel, cursor_line
         integer(int32) :: bg
-        character(len=:), allocatable :: num, hay, needle
+        character(len=:), allocatable :: num, hay, needle, s
         logical :: fold
 
         gw = gutter_width(d%b%n)
@@ -229,8 +233,8 @@ contains
                 row = row + 1
                 cycle
             end if
-            associate(s => d%b%lines(l)%s)
-                call doc_segments(s, w, starts, n)
+            block
+                s = d%b%lines(l)%s
                 allocate(cls(max(1, len(s))))
                 cls = MD_TEXT
                 if (d%markdown) then
@@ -255,12 +259,26 @@ contains
                     end do
                 end if
                 cursor_line = l == d%cur(1)
+                ! The first line of the suggestion, bytes from .. to of `s`.
+                from = 1
+                to = 0
+                cursor_at = 0
+                if (cursor_line .and. len(ghost) > 0) then
+                    call doc_segments(s, w, starts, real_rows)
+                    from = d%cur(2)
+                    to = from - 1 + scan(ghost // achar(10), achar(10)) - 1
+                    s = s(:from - 1) // ghost(:to - from + 1) // s(from:)
+                    if (to >= from) cls = [cls(:from - 1), spread(MD_TEXT, 1, to - from + 1), &
+                        cls(from:)]
+                end if
+                call doc_segments(s, w, starts, n)
+                if (.not. (cursor_line .and. len(ghost) > 0)) real_rows = n
                 do while (seg <= n .and. row < row0 + nrows)
                     bg = p%bg
                     if (cursor_line .and. .not. doc_has_selection(d)) bg = p%line_bg
                     call fill_row(g, row, bg, p%fg)
                     g%row_line(row) = l
-                    g%row_seg(row) = seg
+                    g%row_seg(row) = min(seg, real_rows)
                     if (seg == 1) then
                         num = itoa(l)
                         call put(g, row, gw - 1 - len(num), num, &
@@ -282,20 +300,26 @@ contains
                         k = (row - 1) * g%cols + gw + x + 1
                         in_sel = after(l, i, lo) .and. .not. after(l, i, hi)
                         call cell(k, cp, cw, cls(i), in_sel, bg)
+                        if (i >= from .and. i <= to) g%fg(k) = p%ghost_fg
+                        if (i == from .and. to >= from) cursor_at = k
                         x = x + cw
                         i = utf8_next(s, i)
                     end do
                     ! Selected line ends show as one selected cell.
                     if (lo(1) /= hi(1) .and. l >= lo(1) .and. l < hi(1) .and. seg == n .and. &
                         gw + x < g%cols) g%bg((row - 1) * g%cols + gw + x + 1) = p%sel_bg
-                    if (cursor_line) then
+                    if (cursor_line .and. to < from) then
                         call cursor_cell(row, seg)
+                    else if (cursor_at > 0) then
+                        call mark_cursor(cursor_at)
+                        cursor_at = 0
                     end if
                     seg = seg + 1
                     row = row + 1
                 end do
                 deallocate(cls)
-            end associate
+                if (cursor_line) call ghost_rows()
+            end block
             l = l + 1
             seg = 1
         end do
@@ -331,11 +355,15 @@ contains
 
         subroutine cursor_cell(row, seg)
             integer, intent(in) :: row, seg
-            integer :: cseg, cx, k
+            integer :: cseg, cx
             call doc_cursor_row(d, d%cur, w, cseg, cx)
             if (cseg /= seg) return
             if (gw + cx >= g%cols) cx = g%cols - gw - 1
-            k = (row - 1) * g%cols + gw + cx + 1
+            call mark_cursor((row - 1) * g%cols + gw + cx + 1)
+        end subroutine cursor_cell
+
+        subroutine mark_cursor(k)
+            integer, intent(in) :: k
             g%attr(k) = ior(g%attr(k), CELL_CURSOR)
             if (focused) then
                 g%attr(k) = ior(g%attr(k), CELL_BAR)
@@ -343,8 +371,44 @@ contains
             else
                 g%attr(k) = ior(g%attr(k), CELL_UNDERLINE)
             end if
-        end subroutine cursor_cell
+        end subroutine mark_cursor
+
+        subroutine ghost_rows()
+            !! The other lines of the suggestion, one row each, without numbers.
+            integer :: a, b
+            a = index(ghost, achar(10)) + 1
+            if (a == 1) return
+            do while (row < row0 + nrows)
+                b = index(ghost(a:), achar(10))
+                call fill_row(g, row, p%bg, p%ghost_fg)
+                g%row_line(row) = l
+                g%row_seg(row) = real_rows
+                if (b == 0) then
+                    call put(g, row, gw, detabbed(ghost(a:)), p%ghost_fg, p%bg, 0)
+                else
+                    call put(g, row, gw, detabbed(ghost(a:a + b - 2)), p%ghost_fg, p%bg, 0)
+                end if
+                row = row + 1
+                if (b == 0) return
+                a = a + b
+            end do
+        end subroutine ghost_rows
     end subroutine draw_text
+
+    pure function detabbed(s) result(t)
+        !! `s` with its tabs as four blanks.
+        character(*), intent(in) :: s
+        character(len=:), allocatable :: t
+        integer :: i
+        t = ""
+        do i = 1, len(s)
+            if (s(i:i) == achar(9)) then
+                t = t // repeat(" ", 4 - modulo(len(t), 4))
+            else
+                t = t // s(i:i)
+            end if
+        end do
+    end function detabbed
 
     pure logical function after(l, c, p)
         !! (l, c) is at or after position p.

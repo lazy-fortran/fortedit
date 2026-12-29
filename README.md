@@ -34,8 +34,29 @@ opens the window. Closing the window keeps unsaved changes for the next start.
 | Ctrl+X, Ctrl+C, Ctrl+V | cut, copy, paste (the whole line without a selection) |
 | Ctrl+A, Ctrl+L, Ctrl+D | select all, line, word |
 | Ctrl+Shift+K | delete line |
+| Tab, Esc | accept or dismiss the suggestion |
+| Ctrl+Space (also on macOS) | ask for a suggestion |
 | Ctrl+=, Ctrl+-, Ctrl+0 | text size in the window |
 | Ctrl+Q | quit; in the terminal with unsaved changes, press again to discard them |
+
+## Suggestions
+
+While you type at the end of a line, `fed` shows in grey how it may go on. Tab
+inserts it, and typing the same letters keeps it. The suggestions come from a
+model on a [llama.cpp](https://github.com/ggml-org/llama.cpp) server that
+offers `/infill`, for example
+
+```sh
+llama-server -m Qwen3-Coder-30B-A3B-Instruct-UD-Q4_K_XL.gguf -c 32768 -b 8192 --port 8080
+```
+
+`-b 8192` matters: the server uses at most three quarters of it for the text
+before the cursor. If that is less than `fed` sends (up to 16 kB), the server
+reads all of it again at every key.
+
+`FED_COMPLETION` is the address of the server, by default
+`http://127.0.0.1:8080/infill`, or `off`. The text around the cursor goes to
+that server. The browser version has no suggestions.
 
 ## Build and install
 

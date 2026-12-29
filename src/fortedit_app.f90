@@ -10,6 +10,7 @@ module fortedit_app
     use fortedit_sys
     use fortedit_buffer, only: buf_save, buf_dirty, utf8_encode, utf8_prev
     use fortedit_doc
+    use fortedit_complete
     use fortedit_view
     implicit none
     private
@@ -32,6 +33,7 @@ module fortedit_app
     real :: font_size = 14.0
     type(palette_t) :: pal
     type(grid_t) :: grid
+    type(completion_t) :: completion
     integer :: generation = 0, text_cols = 80, text_rows = 24
     logical :: focused_once = .false.
     character(len=:), allocatable :: shown_title
@@ -64,6 +66,8 @@ contains
         call ui_set_window_background(pal%bg)
         call ui_set_window_margin(0.0)
         allocate(docs(8))
+        ! A page may not ask another server than its own.
+        if (.not. web) call complete_start(completion, sys_env("FED_COMPLETION"))
         if (instance) then
             listening = ui_instance_listen(socket_path())
         end if
@@ -107,6 +111,8 @@ contains
             return
         end if
         call pointer(ev, cw, ch, gw, w)
+        if (prompt /= P_NONE) call complete_drop(completion)
+        call complete_update(completion, docs(active), active, ui_time())
         call compose(ev%focused)
         generation = modulo(generation + 1, 2**30)
         call canvas_cells("cells", generation, grid%cols, grid%rows, grid%cp, grid%fg, &
@@ -162,7 +168,7 @@ contains
         end do
         call draw_bar(grid, 1, "", "", pal, labels, active)
         call draw_text(grid, docs(active), pal, 2, grid%rows - 2, focused .and. prompt == P_NONE, &
-            merge(prompt_text, "", prompt == P_FIND))
+            merge(prompt_text, "", prompt == P_FIND), complete_text(completion))
         if (prompt /= P_NONE .and. touch) then
             if (prompt == P_FIND) then
                 call draw_bar(grid, grid%rows, prompt_label() // prompt_text, message, pal, &
@@ -652,6 +658,7 @@ contains
                 confirm_quit = .false.
                 call doc_insert(d, utf8_encode(p%code))
             case (KEY_SPACE)
+                if (ctrl) call complete_now(completion, ui_time())
                 if (ctrl .or. iand(p%mods, MOD_META) /= 0) return
                 call doc_insert(d, " ")
             case (KEY_ENTER)
@@ -661,6 +668,9 @@ contains
             case (KEY_DELETE)
                 call doc_delete_forward(d, word)
             case (KEY_TAB)
+                if (.not. shift) then
+                    if (complete_accept(completion, d)) return
+                end if
                 call doc_indent(d, shift)
             case (KEY_ARROW_LEFT)
                 if (mac_cmd) then
@@ -701,6 +711,7 @@ contains
             case (KEY_PAGE_DOWN)
                 call doc_page(d, text_rows - 1, text_cols, shift)
             case (KEY_ESCAPE)
+                call complete_drop(completion)
                 d%anc = d%cur
             end select
         end associate

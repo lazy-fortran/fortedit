@@ -152,7 +152,8 @@ from source lines to page positions. It calls a typesetting engine such as
 | Editor context for agents | forthost's MCP server (Model Context Protocol) exposing open buffers, selections, diagnostics and symbols |
 | Agent edits | A multi-file diff, accepted or rejected per hunk and applied as one undo step. Agents may work in a separate git worktree. |
 | Agent overview | A panel listing running agents with their plans, diffs and test runs |
-| Inline edit and next-edit prediction | Extension using a model endpoint the user configures, local by default |
+| Suggestions at the cursor | Built in (`fortedit_complete`), because they belong to the typing path: HTTP to a model endpoint the user configures, local by default |
+| Inline edit and next-edit prediction | Extension using the same endpoint |
 
 None of these needs more from the core than snapshots, proposals and diff
 review, which serve human edits as well.

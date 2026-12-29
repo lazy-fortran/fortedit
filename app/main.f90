@@ -8,6 +8,7 @@ program fed
     use fortedit_sys
     use fortedit_launch
     use fortedit_app
+    use fortedit_complete, only: COMPLETE_URL
     implicit none
 
     character(len=:), allocatable :: forced, base_dir
@@ -106,7 +107,11 @@ contains
             "", &
             "Keys (Cmd on macOS for Ctrl): Ctrl+S save, Ctrl+O open, Ctrl+N new tab,", &
             "Ctrl+W close tab, Ctrl+Q quit, Ctrl+F find, Ctrl+G go to line,", &
-            "Ctrl+Z undo, Ctrl+Y redo, Ctrl+PageDown/PageUp or Alt+1..9 switch tabs."
+            "Ctrl+Z undo, Ctrl+Y redo, Ctrl+PageDown/PageUp or Alt+1..9 switch tabs,", &
+            "Tab accept the grey suggestion, Esc dismiss it.", &
+            "", &
+            "FED_COMPLETION: address of the llama.cpp server for suggestions, or off", &
+            "(default " // COMPLETE_URL // ")."
     end subroutine usage
 
     subroutine absolute_paths()
