@@ -42,6 +42,13 @@ module fortedit_app
     ! A finger moving the text: the pointer height where the drag stands.
     real :: drag_y = 0.0
     logical :: dragging_text = .false.
+    ! The button went down in the selection, the document whose selection the
+    ! pointer carries (0: none), and when it did so last. What comes back
+    ! within OWN_TIME seconds is that selection.
+    logical :: pulling = .false.
+    integer :: pulled = 0
+    double precision :: pulled_at = 0d0
+    double precision, parameter :: OWN_TIME = 1d0
     ! Buttons on the status line: in a browser, and once a finger touched.
     logical :: touch = .false.
 
@@ -765,7 +772,7 @@ contains
         type(canvas_events_t), intent(in) :: ev
         real, intent(in) :: cw, ch
         integer, intent(in) :: gw, w
-        integer :: row, col, l, seg, c, k
+        integer :: row, col, k, place(2)
         if (.not. (ev%hovered .or. ev%captured .or. ev%released)) return
         row = int(ev%local_y / ch) + 1
         col = int(ev%local_x / cw)
@@ -795,31 +802,88 @@ contains
                 call finger(d, ev, ch, gw, w, row, col)
                 return
             end if
+            if (ev%dropped == UI_DRAG_FILES) then
+                call open_all(ev%drop_text)
+                return
+            end if
             if (row < 2 .or. row > grid%rows - 1) return
             if (.not. allocated(grid%row_line)) return
             if (row > size(grid%row_line)) return
+            if (ev%dropped == UI_DRAG_TEXT) then
+                k = active
+                if (iand(ev%mods, MOD_CTRL) /= 0 .or. ui_time() - pulled_at > OWN_TIME) k = 0
+                call doc_drop(d, without_cr(ev%drop_text), text_place(d, row, col, gw, w), k == pulled .and. k > 0)
+                pulled = 0
+                return
+            end if
+            if (carries(d, ev, text_place(d, row, col, gw, w))) return
             ! A quick click may press and release within one frame.
             if (.not. (ev%pressed .or. ev%clicked .or. (ev%dragging .and. ev%captured) .or. &
                 ev%double_clicked)) return
-            l = grid%row_line(row)
-            seg = grid%row_seg(row)
-            if (l == 0) then
-                l = d%b%n
-                c = len(d%b%lines(l)%s) + 1
-            else
-                c = doc_byte_at(d, l, seg, max(0, col - gw), w)
-            end if
+            place = text_place(d, row, col, gw, w)
             if (ev%double_clicked) then
-                d%cur = [l, c]
+                d%cur = place
                 call doc_select_word(d)
                 return
             end if
-            d%cur = [l, c]
+            d%cur = place
             if ((ev%pressed .or. ev%clicked) .and. iand(ev%mods, MOD_SHIFT) == 0) d%anc = d%cur
             d%want_x = -1
             prompt = merge(prompt, P_NONE, prompt == P_FIND)
         end associate
     end subroutine pointer
+
+    logical function carries(d, ev, place)
+        !! A press in the selection keeps it: a movement pulls the text out, and
+        !! only a click puts the cursor there.
+        type(doc_t), intent(inout) :: d
+        type(canvas_events_t), intent(in) :: ev
+        integer, intent(in) :: place(2)
+        if (ev%pressed) then
+            pulled = 0
+            pulling = doc_is_selected(d, place) .and. iand(ev%mods, MOD_SHIFT) == 0
+        end if
+        carries = pulling .or. pulled > 0
+        if (pulling .and. ev%dragging) then
+            pulling = .false.
+            pulled = active
+            call ui_drag(UI_DRAG_TEXT, doc_selection(d))
+        end if
+        if (pulled > 0 .and. ev%captured) pulled_at = ui_time()
+        if (ev%released .and. pulling) then
+            pulling = .false.
+            carries = .false.
+            d%cur = place
+            d%anc = place
+        end if
+        if (ev%double_clicked) carries = .false.
+    end function carries
+
+    function text_place(d, row, col, gw, w) result(place)
+        !! Line and byte below a cell of the screen, the end below the last line.
+        type(doc_t), intent(inout) :: d
+        integer, intent(in) :: row, col, gw, w
+        integer :: place(2)
+        place(1) = grid%row_line(row)
+        if (place(1) == 0) then
+            place(1) = d%b%n
+            place(2) = len(d%b%lines(d%b%n)%s) + 1
+        else
+            place(2) = doc_byte_at(d, place(1), grid%row_seg(row), max(0, col - gw), w)
+        end if
+    end function text_place
+
+    subroutine open_all(paths)
+        !! One path per line.
+        character(*), intent(in) :: paths
+        integer :: first, last
+        first = 1
+        do while (first <= len(paths))
+            last = first + index(paths(first:) // achar(10), achar(10)) - 2
+            if (last >= first) call open_file(paths(first:last))
+            first = last + 2
+        end do
+    end subroutine open_all
 
     subroutine finger(d, ev, ch, gw, w, row, col)
         !! A finger: dragging scrolls the text, a tap puts the cursor there and
@@ -828,7 +892,7 @@ contains
         type(canvas_events_t), intent(in) :: ev
         real, intent(in) :: ch
         integer, intent(in) :: gw, w, row, col
-        integer :: rows, l, seg, c
+        integer :: rows, place(2)
         if (ev%pressed) then
             drag_y = ev%local_y
             dragging_text = .false.
@@ -846,15 +910,8 @@ contains
         if (.not. (ev%released .or. ev%clicked) .or. dragging_text) return
         if (row < 2 .or. row > grid%rows - 1 .or. .not. allocated(grid%row_line)) return
         if (row > size(grid%row_line)) return
-        l = grid%row_line(row)
-        seg = grid%row_seg(row)
-        if (l == 0) then
-            l = d%b%n
-            c = len(d%b%lines(l)%s) + 1
-        else
-            c = doc_byte_at(d, l, seg, max(0, col - gw), w)
-        end if
-        d%cur = [l, c]
+        place = text_place(d, row, col, gw, w)
+        d%cur = place
         if (ev%double_clicked) then
             call doc_select_word(d)
         else

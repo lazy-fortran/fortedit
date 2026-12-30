@@ -11,9 +11,9 @@ module fortedit_doc
     implicit none
     private
 
-    public :: doc_t, doc_open, doc_new, doc_insert, doc_backspace, doc_delete_forward, &
+    public :: doc_t, doc_open, doc_new, doc_insert, doc_drop, doc_backspace, doc_delete_forward, &
         doc_newline, doc_move, doc_vertical, doc_page, doc_select_all, doc_selection, &
-        doc_has_selection, doc_delete_selection, doc_indent, doc_undo, doc_redo, doc_find, &
+        doc_has_selection, doc_is_selected, doc_delete_selection, doc_indent, doc_undo, doc_redo, doc_find, &
         doc_delete_line, doc_select_line, doc_select_word, doc_segments, doc_cursor_row, &
         doc_byte_at, doc_scroll, doc_follow, doc_states, doc_title, doc_goto, doc_line_width, &
         cell_width, TAB_WIDTH, doc_set_language, doc_fit, doc_format, doc_is_formatted, doc_indentation, text_behind
@@ -155,6 +155,14 @@ contains
         doc_has_selection = any(d%cur /= d%anc)
     end function doc_has_selection
 
+    pure logical function doc_is_selected(d, place)
+        type(doc_t), intent(in) :: d
+        integer, intent(in) :: place(2)
+        integer :: lo(2), hi(2)
+        call ordered(d, lo, hi)
+        doc_is_selected = .not. is_before(place, lo) .and. is_before(place, hi)
+    end function doc_is_selected
+
     pure subroutine ordered(d, lo, hi)
         type(doc_t), intent(in) :: d
         integer, intent(out) :: lo(2), hi(2)
@@ -244,6 +252,38 @@ contains
         d%want_x = -1
         d%last = merge(LAST_TYPE, LAST_OTHER, typing)
     end subroutine doc_insert
+
+    subroutine doc_drop(d, text, place, moves)
+        !! `text` let go at a line and byte, selected then. With `moves` it is the
+        !! selection, which leaves its old place in the same undo step.
+        type(doc_t), intent(inout) :: d
+        character(*), intent(in) :: text
+        integer, intent(in) :: place(2)
+        logical, intent(in) :: moves
+        integer :: lo(2), hi(2), to(2)
+        to = place
+        call buf_break_group(d%b)
+        if (moves) then
+            call ordered(d, lo, hi)
+            if (.not. (is_before(to, lo) .or. is_before(hi, to))) return
+            if (is_before(hi, to)) then
+                if (to(1) == hi(1)) to(2) = to(2) - hi(2) + lo(2)
+                to(1) = to(1) - hi(1) + lo(1)
+            end if
+            call doc_delete_selection(d)
+        end if
+        call buf_insert(d%b, to(1), to(2), text, hi(1), hi(2), d%cur)
+        call touched(d, to(1))
+        d%anc = to
+        d%cur = hi
+        d%want_x = -1
+        d%last = LAST_OTHER
+    end subroutine doc_drop
+
+    pure logical function is_before(a, b)
+        integer, intent(in) :: a(2), b(2)
+        is_before = a(1) < b(1) .or. (a(1) == b(1) .and. a(2) < b(2))
+    end function is_before
 
     subroutine doc_newline(d)
         !! Line break keeping the indentation, and continuing a Markdown list
