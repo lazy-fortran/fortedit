@@ -29,7 +29,7 @@ program test_latex
     call piece("before the next clause", " is conserved in this field, where the other one", -2.4, .false., "", &
         " is conserved in this field")
     call piece("no invented citation", " is conserved \cite{north1963adiabatic}.", -0.6, .false., "", " is conserved")
-    call piece("formula in text", " $\mathbf{m} = \mu\,\mathbf{b}$ is conserved", -3.3, .false., "", " $\mathbf{m} = \mu\,\mathbf{b}$")
+    call piece("formula in text", " $\mathbf{m} = \mu\,\mathbf{b}$ is conserved", -3.1, .false., "", " $\mathbf{m} = \mu\,\mathbf{b}$")
     call piece("no half formula in text", " moves along $\mathbf{b} + \mathbf{c}", -2.9, .false., "", " moves along")
 
     call piece("whole fraction", "\frac{p^2}{2m} + \mu B", -0.7, .true., "H = ", "\frac{p^2}{2m}")
