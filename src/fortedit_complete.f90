@@ -1,6 +1,6 @@
 module fortedit_complete
     !! Suggestions for the text at the cursor from a model server that fills in
-    !! the middle (POST /infill of llama.cpp), streamed while the user types.
+    !! the middle (llama.cpp), streamed while the user types.
     !! A suggestion is the rest of the line. It goes on to the end of a
     !! statement that is continued, and to the end of the block where the cursor
     !! is on a new line that begins or ends one: there it moves no text the user
@@ -8,15 +8,17 @@ module fortedit_complete
     !! suggestion stands the text after it is fetched, so accepting one shows
     !! the next at once.
     use fortui, only: net_stream_t, net_stream_open, net_stream_next, net_stream_close, &
-        ui_wake_after, NET_PENDING, NET_OPEN, NET_FAILED, NET_UNSUPPORTED
+        net_request_t, net_fetch, net_poll, ui_wake_after, NET_PENDING, NET_OPEN, NET_DONE, &
+        NET_FAILED, NET_UNSUPPORTED
     use fortstd_json_build, only: json_builder_t, json_new, json_object_start, json_object_end, &
         json_key, json_array_start, json_array_end, &
-        json_key_string, json_key_int, json_key_bool, json_to_string
+        json_key_string, json_key_int, json_key_bool, json_to_string, json_escape_string
     use fortstd_json_parse, only: json_extract_string
     use fortedit_buffer, only: buf_text, utf8_next
     use fortedit_doc, only: doc_t, doc_insert, doc_has_selection, doc_is_formatted, &
         doc_indentation, text_behind
     use fortedit_format, only: format_end
+    use fortedit_prompt, only: model_form, build_prompt, FORM_INFILL
     use fortedit_context, only: context_t, context_search, context_update
     use fortedit_fortran, only: opens_block, closes_block
     use fortedit_latex, only: latex_is_strict, latex_end
@@ -90,6 +92,11 @@ module fortedit_complete
         logical :: for_ahead = .false., many = .false.
         double precision :: due = -1d0, not_before = 0d0
         integer :: first_line = 0
+        ! The form for the model, asked of the server before the first request
+        ! and after a failed one. The answer begins with `skip` typed bytes.
+        type(net_request_t) :: model
+        integer :: form = FORM_INFILL, skip = 0
+        logical :: form_known = .false.
         ! What the file uses from others.
         type(context_t) :: context
         ! The document at the last look.
@@ -108,6 +115,7 @@ contains
         c%on = setting /= "off"
         c%url = setting
         if (len(setting) == 0) c%url = COMPLETE_URL
+        c%form_known = .false.
         c%in_code = automatic /= "off"
         c%in_prose = c%in_code
         c%delay = SHOW_DELAY
@@ -155,7 +163,7 @@ contains
         text = "AI on Ctrl+Space"
         if (automatic(c, d) .and. .not. c%doubtful) text = "AI on"
         if (now < c%not_before) then
-            text = "AI: no server"
+            text = "AI: no answer"
         else if (c%wanted .and. .not. c%complete) then
             text = "AI ..."
         else if (c%wanted .and. len(rest_of(c)) == 0) then
@@ -245,6 +253,8 @@ contains
         if (c%due >= 0d0) then
             if (now < c%not_before) then
                 c%due = -1d0
+            else if (now >= c%due .and. .not. knows_form(c)) then
+                continue
             else if (now >= c%due) then
                 c%due = -1d0
                 call ask(c, d, .false., now)
@@ -253,7 +263,7 @@ contains
             end if
         else if (c%complete .and. .not. (c%has_ahead .or. c%doubtful) .and. .not. is_waiting(c) .and. &
             len(rest_of(c)) > 0 .and. now >= c%not_before) then
-            if (len_trim(rest_of_line(d)) == 0) call ask(c, d, .true., now)
+            if (len_trim(rest_of_line(d)) == 0 .and. knows_form(c)) call ask(c, d, .true., now)
         end if
         if (.not. c%shown .and. len(rest_of(c)) > 0 .and. (c%complete .or. c%line_known)) then
             if (now >= c%show_at) then
@@ -484,11 +494,16 @@ contains
         double precision, intent(in) :: now
         character(len=:), allocatable :: event, piece, text
         real, allocatable :: weight(:)
+        integer :: k
         logical :: found, whole, doubtful
         if (.not. is_waiting(c)) return
         do while (net_stream_next(c%stream, event))
             call json_extract_string(event, "content", piece, found)
-            if (.not. found .or. len(piece) == 0) cycle
+            if (.not. found) cycle
+            k = min(c%skip, len(piece))
+            c%skip = c%skip - k
+            piece = piece(k + 1:)
+            if (len(piece) == 0) cycle
             c%raw = c%raw // piece
             allocate(weight(len(piece)))
             weight = 0.0
@@ -499,6 +514,7 @@ contains
         if (c%stream%status == NET_FAILED) then
             call forget(c)
             c%not_before = now + SERVER_PAUSE
+            c%form_known = .false.
             return
         end if
         whole = .not. is_waiting(c)
@@ -771,7 +787,7 @@ contains
         logical, intent(in) :: is_ahead
         double precision, intent(in) :: now
         type(json_builder_t) :: jb
-        character(len=:), allocatable :: before, behind
+        character(len=:), allocatable :: before, behind, prompt, typed
         integer :: last, k
         c%many = takes_many(c, d, is_ahead)
         call choose_first_line(c, d)
@@ -788,11 +804,22 @@ contains
         end if
         jb = json_new()
         call json_object_start(jb)
-        call json_key_string(jb, "input_prefix", before)
-        call json_key_string(jb, "input_suffix", behind)
-        if (d%fortran) then
-            call context_update(c%context, d%b)
-            if (len(c%context%text) > 0) then
+        if (d%fortran) call context_update(c%context, d%b)
+        c%skip = 0
+        if (c%form /= FORM_INFILL) then
+            if (d%fortran) before = c%context%text // before
+            call build_prompt(c%form, before, behind, prompt, typed)
+            call json_key_string(jb, "prompt", prompt)
+            if (len(typed) > 0) call json_key_string(jb, "grammar", &
+                'root ::= "' // json_escape_string(typed) // '" [\x00-\U0010FFFF]*')
+            ! Its first word on a line comes with the blank between words.
+            if (len(typed) == 0 .and. prompt(len(prompt):) == NL) call json_key_string(jb, &
+                "grammar", "root ::= ([^ ] [\x00-\U0010FFFF]*)?")
+            c%skip = len(typed)
+        else
+            call json_key_string(jb, "input_prefix", before)
+            call json_key_string(jb, "input_suffix", behind)
+            if (d%fortran .and. len(c%context%text) > 0) then
                 call json_key(jb, "input_extra")
                 call json_array_start(jb)
                 call json_object_start(jb)
@@ -810,9 +837,44 @@ contains
         call json_object_end(jb)
         call empty_raw(c)
         c%for_ahead = is_ahead
-        call net_stream_open(c%stream, c%url, body=json_to_string(jb))
+        call net_stream_open(c%stream, address(c), body=json_to_string(jb))
         if (c%stream%status == NET_UNSUPPORTED) c%not_before = now + SERVER_PAUSE
     end subroutine ask
+
+    logical function knows_form(c)
+        !! False while the server is asked for its model. One that does not say
+        !! is asked by /infill.
+        type(completion_t), intent(inout) :: c
+        character(len=:), allocatable :: file
+        integer :: k
+        logical :: found
+        k = index(c%url, "/infill", back=.true.)
+        if (k == 0) c%form_known = .true.
+        if (.not. c%form_known .and. c%model%status /= NET_PENDING) &
+            call net_fetch(c%model, c%url(:k) // "props")
+        if (c%model%status == NET_PENDING) then
+            if (.not. net_poll(c%model)) then
+                knows_form = .false.
+                return
+            end if
+        end if
+        if (.not. c%form_known) then
+            c%form = FORM_INFILL
+            if (c%model%status == NET_DONE .and. c%model%code == 200) then
+                call json_extract_string(c%model%body, "model_path", file, found)
+                if (found) c%form = model_form(file)
+            end if
+            c%form_known = .true.
+        end if
+        knows_form = .true.
+    end function knows_form
+
+    pure function address(c) result(url)
+        type(completion_t), intent(in) :: c
+        character(len=:), allocatable :: url
+        url = c%url
+        if (c%form /= FORM_INFILL) url = url(:index(url, "/infill", back=.true.)) // "completion"
+    end function address
 
     pure function name_comment(name) result(text)
         !! The file name as a comment line. On the first lines of a file nothing

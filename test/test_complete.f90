@@ -5,7 +5,9 @@ module test_complete_server
     private
     public :: reset_server, answer, finish, refuse
     integer, public :: asked = 0, closed = 0, open_id = 0
-    character(len=:), allocatable, public :: last_body
+    character(len=:), allocatable, public :: last_body, last_url
+    ! The file of its model, unknown without.
+    character(len=:), allocatable, public :: model
     character(len=400) :: events(20)
     integer :: event_id(20) = 0, waiting = 0, final = NET_OPEN
 
@@ -55,9 +57,14 @@ contains
         character(*), intent(in) :: method, url, body, content_type, headers
         logical, intent(in) :: stream, again
         server_start = same_type_as(self, self) .and. method == "POST" .and. stream .and. &
-            .not. again .and. url == "http://127.0.0.1:8080/infill" .and. &
+            .not. again .and. index(url, "http://127.0.0.1:8080/") == 1 .and. &
             content_type == "application/json" .and. len(headers) == 0
+        if (method == "GET") then
+            server_start = allocated(model) .and. url == "http://127.0.0.1:8080/props"
+            return
+        end if
         asked = asked + 1
+        last_url = url
         open_id = id
         last_body = body
         final = NET_OPEN
@@ -73,6 +80,10 @@ contains
         body = ""
         message = ""
         if (.not. same_type_as(self, self)) code = 0
+        if (.not. allocated(model)) return
+        status = NET_DONE
+        code = 200
+        body = '{"model_alias":"x","model_path":"' // model // '"}'
     end subroutine server_take
 
     subroutine server_next(self, id, status, data, got)
@@ -305,6 +316,40 @@ program test_complete
     call check(.not. ok .and. len(complete_text(c)) > 0, "a quick Tab indents")
     ok = complete_accept(c, d, ACCEPT_LINE, c%shown_at + 0.3d0)
     call check(ok, "a later one accepts")
+
+    ! Every model is asked in its own form.
+    call check(last_url == "http://127.0.0.1:8080/infill", "a server that does not name its model")
+    model = "/models/Codestral-22B-v0.1-Q4_K_M.gguf"
+    call open_doc("x = fo" // nl // "end", 1, 7)
+    call typed("o")
+    call wait()
+    call check(last_url == "http://127.0.0.1:8080/completion", "the address for a prompt")
+    call check(field("prompt") == "[SUFFIX]" // nl // "end[PREFIX]! a.f90" // nl // "x =", &
+        "Codestral goes on before the word: " // field("prompt"))
+    call check(index(field("grammar"), 'root ::= " foo" ') == 1, "the word begins the answer")
+    call answer(" f")
+    call answer("oobar(a)\n")
+    call wait()
+    call wait()
+    call check(complete_text(c) == "bar(a)", "without the word: " // complete_text(c))
+    model = "/models/Seed-Coder-8B-Base.Q4_K_M.gguf"
+    call open_doc("x = fo" // nl // "end", 1, 7)
+    call typed("o")
+    call wait()
+    call check(field("prompt") == "<[fim-suffix]>" // nl // "end<[fim-prefix]>! a.f90" // nl // &
+        "x = foo<[fim-middle]>", "Seed-Coder: " // field("prompt"))
+    call check(field("grammar") == "(missing)", "Seed-Coder goes on within a word")
+    call answer("bar(a)\n")
+    call wait()
+    call wait()
+    call check(complete_text(c) == "bar(a)", "the answer of Seed-Coder")
+    model = "/models/Qwen2.5-Coder-14B.Q4_K_M.gguf"
+    call open_doc("x = fo", 1, 7)
+    call typed("o")
+    call wait()
+    call check(last_url == "http://127.0.0.1:8080/infill" .and. &
+        field("input_prefix") == "! a.f90" // nl // "x = foo", "Qwen by /infill")
+    deallocate(model)
 
     ! Unlikely lines are left out, the likelihood of a line is the product.
     call open_doc("", 1, 1)
