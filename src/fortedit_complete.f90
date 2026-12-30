@@ -15,7 +15,7 @@ module fortedit_complete
     use fortstd_json_parse, only: json_extract_string
     use fortedit_buffer, only: buf_text, utf8_next
     use fortedit_doc, only: doc_t, doc_insert, doc_has_selection, doc_is_formatted, &
-        text_behind
+        doc_indentation, text_behind
     use fortedit_format, only: format_end
     use fortedit_context, only: context_t, context_search, context_update
     use fortedit_fortran, only: opens_block, closes_block
@@ -434,7 +434,8 @@ contains
         before = buf_text(d%b, 1, 1, d%cur(1), d%cur(2))
         if (c%for_ahead) before = before // rest_of(c)
         first = d%cur(1)
-        call format_end(before // rest, first, lines, lead, ok, continue_open=.false.)
+        call format_end(before // rest, first, lines, lead, ok, doc_indentation(d, d%cur(1)), &
+            continue_open=.false.)
         if (.not. ok) return
         before = buf_text(d%b, first, 1, d%cur(1), d%cur(2))
         if (c%for_ahead) before = before // rest_of(c)
