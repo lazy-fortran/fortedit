@@ -202,15 +202,16 @@ contains
     end function only_crlf
 
     subroutine buf_save(b, ok, path)
-        !! Write the buffer to its path (or `path`, which it then takes).
+        !! Write the buffer to its path (or `path`, which it takes on success).
         type(buffer_t), intent(inout) :: b
         logical, intent(out) :: ok
         character(*), intent(in), optional :: path
-        character(len=:), allocatable :: text, eol
+        character(len=:), allocatable :: text, eol, to
         integer :: k, total, pos
-        if (present(path)) b%path = path
+        to = b%path
+        if (present(path)) to = path
         ok = .false.
-        if (len(b%path) == 0) return
+        if (len(to) == 0) return
         eol = achar(10)
         if (b%crlf) eol = achar(13) // achar(10)
         total = (b%n - 1) * len(eol)
@@ -227,8 +228,10 @@ contains
                 pos = pos + len(eol)
             end if
         end do
-        call sys_write_file(b%path, text, ok)
-        if (ok) b%saved = b%version
+        call sys_write_file(to, text, ok)
+        if (.not. ok) return
+        b%path = to
+        b%saved = b%version
     end subroutine buf_save
 
     logical function buf_dirty(b)
