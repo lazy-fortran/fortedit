@@ -15,7 +15,7 @@ module fortedit_app
     implicit none
     private
 
-    public :: app_init, app_frame, app_finish, VERSION
+    public :: app_init, app_frame, app_may_close, app_finish, VERSION
 
     character(len=*), parameter :: VERSION = "0.1.0"
     integer, parameter :: P_NONE = 0, P_FIND = 1, P_OPEN = 2, P_GOTO = 3, P_SAVE_AS = 4
@@ -143,10 +143,24 @@ contains
         end if
     end subroutine app_frame
 
+    logical function app_may_close()
+        !! After a request to close the window: its unsaved text is kept for the
+        !! next start. Where that is impossible the person is asked first.
+        app_may_close = .true.
+        if (.not. instance) return
+        call keep_unsaved(app_may_close)
+        if (app_may_close .or. confirm_quit) then
+            app_may_close = .true.
+            return
+        end if
+        confirm_quit = .true.
+        message = "Unsaved changes cannot be kept: closing again loses them"
+        call ui_request_frame()
+    end function app_may_close
+
     subroutine app_finish()
         !! After the last frame of a window or a terminal.
         call ui_set_window_visible(.false.)
-        if (instance) call keep_unsaved()
     end subroutine app_finish
 
     logical function waker_present()
@@ -371,15 +385,19 @@ contains
 
     ! --- unsaved buffers survive closing the window or the page ---------------------------------
 
-    subroutine keep_unsaved()
+    subroutine keep_unsaved(kept)
         !! Write unsaved buffers next to an index, read back at the next start.
+        !! `kept`: none of them is missing there.
+        logical, intent(out) :: kept
         integer :: k, m
         logical :: ok
         character(len=:), allocatable :: dir, file, list
         type(doc_t) :: copy
         dir = sys_state_dir()
         list = ""
+        kept = .not. any([(buf_dirty(docs(k)%b), k = 1, ndocs)])
         if (.not. sys_mkdir_p(dir)) return
+        kept = .true.
         m = 0
         do k = 1, ndocs
             if (.not. buf_dirty(docs(k)%b)) cycle
@@ -388,12 +406,14 @@ contains
             copy = docs(k)
             call buf_save(copy%b, ok, file)
             if (ok) list = list // file // achar(9) // docs(k)%b%path // achar(10)
+            kept = kept .and. ok
         end do
         if (m == 0) then
             if (sys_exists(dir // "/unsaved.tsv")) call sys_remove(dir // "/unsaved.tsv")
             return
         end if
         call sys_write_file(dir // "/unsaved.tsv", list, ok)
+        kept = kept .and. ok
     end subroutine keep_unsaved
 
     subroutine keep_drafts()
@@ -409,7 +429,7 @@ contains
         end do
         if (sum == drafted) return
         drafted = sum
-        call keep_unsaved()
+        call keep_unsaved(ok)
         call sys_write_file(sys_state_dir() // "/tabs", tabs, ok)
     end subroutine keep_drafts
 

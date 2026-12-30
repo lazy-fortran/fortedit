@@ -2,8 +2,8 @@ module fortedit_main
     !! fortedit's command. `fed FILE...` opens the files in the terminal it
     !! runs in, or as tabs of an editor window that is open in front of the user
     !! (see fortedit_launch).
-    use fortui, only: ui_run, ui_shutdown, ui_instance_send
-    use fortui_backends, only: ui_init
+    use fortui, only: ui_run, ui_shutdown, ui_instance_send, ui_window_t, ui_window_keep_open
+    use fortui_backends, only: ui_window_open
     use fortedit_sys
     use fortedit_launch
     use fortedit_app
@@ -53,16 +53,21 @@ contains
 
     subroutine run(backend)
         character(*), intent(in) :: backend
+        type(ui_window_t) :: window
         integer :: stat
-        call ui_init(backend, 1100, 760, "fortedit", stat=stat)
+        call ui_window_open(window, backend, 1100, 760, "fortedit", stat=stat)
         if (stat /= 0 .and. backend == "gui") then
             if (.not. sys_isatty(0)) error stop "fed: no display"
-            call ui_init("tui", 1100, 760, "fortedit", stat=stat)
+            call ui_window_open(window, "tui", 1100, 760, "fortedit", stat=stat)
             instance = .false.
         end if
         if (stat /= 0) error stop "fed: neither a window nor a terminal is available"
         call app_init(files(1:nfiles), base_dir, instance, .false.)
-        call ui_run(app_frame)
+        do
+            call ui_run(app_frame)
+            if (app_may_close()) exit
+            call ui_window_keep_open(window)
+        end do
         call app_finish()
         call ui_shutdown()
     end subroutine run
