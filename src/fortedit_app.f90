@@ -169,7 +169,8 @@ contains
         end do
         call draw_bar(grid, 1, "", "", pal, labels, active)
         call draw_text(grid, docs(active), pal, 2, grid%rows - 2, focused .and. prompt == P_NONE, &
-            merge(prompt_text, "", prompt == P_FIND), complete_text(completion))
+            merge(prompt_text, "", prompt == P_FIND), complete_text(completion), &
+            complete_outdent(completion, docs(active)))
         if (prompt /= P_NONE .and. touch) then
             if (prompt == P_FIND) then
                 call draw_bar(grid, grid%rows, prompt_label() // prompt_text, message, pal, &

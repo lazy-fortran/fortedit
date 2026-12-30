@@ -24,6 +24,7 @@ module fortedit_complete
     private
 
     public :: completion_t, complete_start, complete_update, complete_accept, complete_drop, &
+        complete_outdent, &
         complete_now, complete_text, complete_toggle, complete_state, COMPLETE_URL
     integer, parameter, public :: ACCEPT_LINE = 1, ACCEPT_WORD = 2
 
@@ -66,6 +67,8 @@ module fortedit_complete
         ! The suggestion at the cursor, of which the user typed `used` bytes.
         character(len=:), allocatable :: full
         integer :: used = 0
+        ! Blanks before the cursor that the suggestion takes away, such as `end do`.
+        integer :: outdent = 0
         logical :: complete = .false.
         ! It appears at `show_at` once a line is known, and did `shown_at`.
         logical :: shown = .false.
@@ -122,6 +125,15 @@ contains
         text = ""
         if (c%shown) text = rest_of(c)
     end function complete_text
+
+    integer function complete_outdent(c, d) result(n)
+        !! So many columns left of the cursor the shown suggestion begins.
+        type(completion_t), intent(in) :: c
+        type(doc_t), intent(in) :: d
+        n = 0
+        if (.not. c%shown .or. c%used > 0 .or. c%outdent >= d%cur(2)) return
+        if (len_trim(d%b%lines(d%cur(1))%s) == 0) n = c%outdent
+    end function complete_outdent
 
     function rest_of(c) result(text)
         type(completion_t), intent(in) :: c
@@ -272,6 +284,8 @@ contains
         end if
         c%accepted = .true.
         c%chained = .true.
+        ! As one step: the blanks it takes away are replaced.
+        d%anc = [d%cur(1), d%cur(2) - complete_outdent(c, d)]
         call doc_insert(d, text(:piece_end(text, how)))
     end function complete_accept
 
@@ -334,6 +348,7 @@ contains
         type(completion_t), intent(inout) :: c
         c%full = ""
         c%used = 0
+        c%outdent = 0
         c%complete = .false.
         c%ahead = ""
         c%has_ahead = .false.
@@ -397,18 +412,16 @@ contains
         lead_of = verify(line // "x", " " // TAB) - 1
     end function lead_of
 
-    function formatted(c, d, text) result(new)
+    subroutine format_suggestion(c, d, text)
         !! The suggestion as Fortran is formatted when typed, so that it stays as
         !! shown when accepted and goes on when typed: too long lines broken,
-        !! the lines after the first one indented.
-        type(completion_t), intent(in) :: c
+        !! every line in its column.
+        type(completion_t), intent(inout) :: c
         type(doc_t), intent(in) :: d
-        character(len=:), allocatable, intent(in) :: text
-        character(len=:), allocatable :: new
+        character(len=:), allocatable, intent(inout) :: text
         character(len=:), allocatable :: used, rest, before, lines
         integer :: first, lead
         logical :: ok
-        new = text
         if (len_trim(text) == 0 .or. .not. doc_is_formatted(d)) return
         if (len_trim(rest_of_line(d)) > 0) return
         used = ""
@@ -426,8 +439,12 @@ contains
         before = buf_text(d%b, first, 1, d%cur(1), d%cur(2))
         if (c%for_ahead) before = before // rest_of(c)
         call text_behind(before, lines, rest, ok, broken=.false.)
-        if (ok .and. len(rest) > 0) new = used // rest
-    end function formatted
+        if (.not. ok .or. len(rest) == 0) return
+        text = used // rest
+        if (c%for_ahead .or. c%used > 0 .or. first /= d%cur(1)) return
+        if (len_trim(before) == 0 .and. index(text, NL) /= 1) &
+            c%outdent = max(0, len(before) - lead_of(lines))
+    end subroutine format_suggestion
 
     subroutine advance(c, now)
         !! The suggestion is used up: what was fetched ahead takes its place.
@@ -435,6 +452,7 @@ contains
         double precision, intent(in) :: now
         c%full = ""
         c%used = 0
+        c%outdent = 0
         c%shown = .false.
         c%line_known = .false.
         c%wanted = .false.
@@ -485,7 +503,7 @@ contains
         whole = .not. is_waiting(c)
         call shape(c, d, text, whole, found, doubtful)
         if (whole) call net_stream_close(c%stream)
-        if (whole .or. found) text = formatted(c, d, text)
+        if (whole .or. found) call format_suggestion(c, d, text)
         if (.not. c%for_ahead) then
             c%full = text
             c%complete = whole
