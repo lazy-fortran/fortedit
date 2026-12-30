@@ -82,6 +82,16 @@ program test_format
         "  print *, i" // nl // achar(9) // achar(9) // "a")
     call check("own blanks", "program p" // nl // "    integer :: i" // nl // "    do i = 1, 3" // nl // &
         "        print *, i" // nl // "        a")
+    call open_text("", 1, 1)
+    call type_text("program p" // nl)
+    d%anc = [2, 1]
+    call doc_delete_selection(d)
+    call type_text("  integer :: i")
+    call check("two blanks in a new file", "program p" // nl // "    integer :: i")
+    call open_text("program p" // nl // nl // "  i = 1" // nl // "end program p", 2, 1)
+    call type_text("    integer :: i")
+    call check("style of the lines behind", "program p" // nl // "  integer :: i" // nl // "  i = 1" // nl // &
+        "end program p")
     call open_text("do i = 1, 3" // nl // nl // "end do", 2, 1)
     call type_text(achar(9))
     if (d%cur(2) /= 5) call fail("Tab on an empty line")

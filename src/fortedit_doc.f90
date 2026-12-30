@@ -7,7 +7,7 @@ module fortedit_doc
     use fortedit_markdown, only: md_state_t, md_line
     use fortedit_fortran, only: is_fortran, is_fixed_form
     use fortedit_latex, only: is_latex, latex_line
-    use fortedit_format, only: format_end, format_all, LINE_LENGTH
+    use fortedit_format, only: format_end, format_all, indentation_of, LINE_LENGTH
     implicit none
     private
 
@@ -16,7 +16,7 @@ module fortedit_doc
         doc_has_selection, doc_delete_selection, doc_indent, doc_undo, doc_redo, doc_find, &
         doc_delete_line, doc_select_line, doc_select_word, doc_segments, doc_cursor_row, &
         doc_byte_at, doc_scroll, doc_follow, doc_states, doc_title, doc_goto, doc_line_width, &
-        cell_width, TAB_WIDTH, doc_set_language, doc_fit, doc_format, doc_is_formatted, text_behind
+        cell_width, TAB_WIDTH, doc_set_language, doc_fit, doc_format, doc_is_formatted, doc_indentation, text_behind
     integer, parameter, public :: MOVE_LEFT = 1, MOVE_RIGHT = 2, MOVE_WORD_LEFT = 3, &
         MOVE_WORD_RIGHT = 4, MOVE_HOME = 5, MOVE_END = 6, MOVE_DOC_START = 7, MOVE_DOC_END = 8
     integer, parameter :: TAB_WIDTH = 4
@@ -317,7 +317,8 @@ contains
                 before(len_trim(before):len_trim(before)) /= "&") source = source // " &"
         end if
         first = d%cur(1)
-        call format_end(source, first, lines, lead, ok, continue_open=.true.)
+        call format_end(source, first, lines, lead, ok, &
+            doc_indentation(d), continue_open=.true.)
         if (ok) then
             call replace_to_cursor(d, first, lines)
         else
@@ -357,7 +358,7 @@ contains
             end if
             first = d%cur(1)
             call format_end(buf_text(d%b, 1, 1, d%cur(1), d%cur(2)), first, lines, lead, ok, &
-                continue_open=.false.)
+                doc_indentation(d, d%cur(1)), continue_open=.false.)
             ! Without a new line it only changed what is being typed.
             if (.not. ok .or. count_lines(lines) == d%cur(1) - first + 1) return
             lines = lines // repeat(" ", len(before) - len_trim(before))
@@ -385,7 +386,8 @@ contains
         last_column = len(d%b%lines(to)%s) + 1
         source = buf_text(d%b, 1, 1, to, last_column)
         if (doc_has_selection(d)) then
-            call format_end(source, from, lines, lead, ok, continue_open=.false.)
+            call format_end(source, from, lines, lead, ok, doc_indentation(d), &
+                continue_open=.false.)
         else
             call format_all(source, lines, ok)
             if (ok .and. len(lines) > 0) lines = lines(:len(lines) - 1)
@@ -466,6 +468,19 @@ contains
         call place(d, el, ec)
     end subroutine replace_to_cursor
 
+    integer function doc_indentation(d, typed) result(width)
+        !! Blanks per level in the whole file, 0 without any. Those of the line
+        !! `typed` do not count, they are not placed yet.
+        type(doc_t), intent(in) :: d
+        integer, intent(in), optional :: typed
+        character(len=:), allocatable :: text
+        text = buf_all_text(d%b)
+        if (present(typed)) text = buf_text(d%b, 1, 1, typed, 1) // &
+            adjustl(d%b%lines(typed)%s) // buf_text(d%b, typed, len(d%b%lines(typed)%s) + 1, &
+            d%b%n, len(d%b%lines(d%b%n)%s) + 1)
+        width = indentation_of(text)
+    end function doc_indentation
+
     subroutine fit_indentation(d, column)
         !! Indent the line of the cursor as its text before `column` asks for.
         type(doc_t), intent(inout) :: d
@@ -476,7 +491,7 @@ contains
         l = d%cur(1)
         first = l
         call format_end(buf_text(d%b, 1, 1, l, column), first, lines, next, ok, &
-            continue_open=.false.)
+            doc_indentation(d, l), continue_open=.false.)
         if (.not. ok .or. first /= l) return
         old = verify(d%b%lines(l)%s // "x", " ") - 1
         new = verify(lines // "x", " ") - 1
@@ -507,7 +522,8 @@ contains
         logical :: ok
         l = d%cur(1)
         first = l
-        call format_end(buf_text(d%b, 1, 1, l, 1), first, lines, lead, ok, continue_open=.false.)
+        call format_end(buf_text(d%b, 1, 1, l, 1), first, lines, lead, ok, doc_indentation(d), &
+            continue_open=.false.)
         if (.not. ok) return
         call buf_break_group(d%b)
         if (len(d%b%lines(l)%s) /= lead) then
