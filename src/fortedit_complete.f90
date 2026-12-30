@@ -8,7 +8,7 @@ module fortedit_complete
     !! suggestion stands the text after it is fetched, so accepting one shows
     !! the next at once.
     use fortui, only: net_stream_t, net_stream_open, net_stream_next, net_stream_close, &
-        net_request_t, net_fetch, net_poll, ui_wake_after, NET_PENDING, NET_OPEN, NET_DONE, &
+        net_request_t, net_fetch, net_poll, net_cancel, ui_wake_after, NET_PENDING, NET_OPEN, NET_DONE, &
         NET_FAILED, NET_UNSUPPORTED
     use fortstd_json_build, only: json_builder_t, json_new, json_object_start, json_object_end, &
         json_key, json_array_start, json_array_end, &
@@ -62,6 +62,8 @@ module fortedit_complete
 
     type :: completion_t
         logical :: on = .false.
+        ! The user named a server. The usual one counts only while it answers.
+        logical :: configured = .false., answers = .false., looked = .false.
         ! Suggestions without being asked, in code and in prose.
         logical :: in_code = .true., in_prose = .true.
         real :: delay = SHOW_DELAY
@@ -113,6 +115,11 @@ contains
         character(*), intent(in) :: setting, automatic, delay
         integer :: ms, stat
         c%on = setting /= "off"
+        c%configured = len(setting) > 0
+        c%answers = .false.
+        c%looked = .false.
+        c%not_before = 0d0
+        call net_cancel(c%model)
         c%url = setting
         if (len(setting) == 0) c%url = COMPLETE_URL
         c%form_known = .false.
@@ -153,13 +160,13 @@ contains
 
     function complete_state(c, d, now) result(text)
         !! For the status line: whether suggestions come by themselves, and
-        !! what became of a request.
+        !! what became of a request. Empty where no model is.
         type(completion_t), intent(in) :: c
         type(doc_t), intent(in) :: d
         double precision, intent(in) :: now
         character(len=:), allocatable :: text
         text = ""
-        if (.not. c%on) return
+        if (.not. (c%on .and. (c%configured .or. c%answers))) return
         text = "AI on Ctrl+Space"
         if (automatic(c, d) .and. .not. c%doubtful) text = "AI on"
         if (now < c%not_before) then
@@ -250,10 +257,14 @@ contains
             whole = .true.
             call shape(c, d, c%full, whole, c%line_known, c%doubtful)
         end if
+        if (.not. c%looked) then
+            c%looked = knows_form(c, now)
+            if (c%model%status /= NET_PENDING) c%looked = .true.
+        end if
         if (c%due >= 0d0) then
             if (now < c%not_before) then
                 c%due = -1d0
-            else if (now >= c%due .and. .not. knows_form(c)) then
+            else if (now >= c%due .and. .not. knows_form(c, now)) then
                 continue
             else if (now >= c%due) then
                 c%due = -1d0
@@ -263,7 +274,7 @@ contains
             end if
         else if (c%complete .and. .not. (c%has_ahead .or. c%doubtful) .and. .not. is_waiting(c) .and. &
             len(rest_of(c)) > 0 .and. now >= c%not_before) then
-            if (len_trim(rest_of_line(d)) == 0 .and. knows_form(c)) call ask(c, d, .true., now)
+            if (len_trim(rest_of_line(d)) == 0 .and. knows_form(c, now)) call ask(c, d, .true., now)
         end if
         if (.not. c%shown .and. len(rest_of(c)) > 0 .and. (c%complete .or. c%line_known)) then
             if (now >= c%show_at) then
@@ -841,10 +852,11 @@ contains
         if (c%stream%status == NET_UNSUPPORTED) c%not_before = now + SERVER_PAUSE
     end subroutine ask
 
-    logical function knows_form(c)
-        !! False while the server is asked for its model. One that does not say
-        !! is asked by /infill.
+    logical function knows_form(c, now)
+        !! False while the server is asked for its model, and for a while after
+        !! none answered. One that does not name its model is asked by /infill.
         type(completion_t), intent(inout) :: c
+        double precision, intent(in) :: now
         character(len=:), allocatable :: file
         integer :: k
         logical :: found
@@ -859,6 +871,15 @@ contains
             end if
         end if
         if (.not. c%form_known) then
+            c%answers = c%model%status == NET_DONE .and. &
+                (c%model%code == 200 .or. c%configured)
+            if (.not. c%answers) then
+                c%not_before = now + SERVER_PAUSE
+                c%due = -1d0
+                c%wanted = .false.
+                knows_form = .false.
+                return
+            end if
             c%form = FORM_INFILL
             if (c%model%status == NET_DONE .and. c%model%code == 200) then
                 call json_extract_string(c%model%body, "model_path", file, found)

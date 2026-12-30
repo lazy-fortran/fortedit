@@ -5,6 +5,9 @@ module test_complete_server
     private
     public :: reset_server, answer, finish, refuse
     integer, public :: asked = 0, closed = 0, open_id = 0
+    ! No server at all, and how often one was looked for.
+    logical, public :: absent = .false.
+    integer, public :: looked_for = 0
     character(len=:), allocatable, public :: last_body, last_url
     ! The file of its model, unknown without.
     character(len=:), allocatable, public :: model
@@ -22,6 +25,7 @@ module test_complete_server
 contains
     subroutine reset_server()
         asked = 0
+        looked_for = 0
         closed = 0
         open_id = 0
         waiting = 0
@@ -60,7 +64,8 @@ contains
             .not. again .and. index(url, "http://127.0.0.1:8080/") == 1 .and. &
             content_type == "application/json" .and. len(headers) == 0
         if (method == "GET") then
-            server_start = allocated(model) .and. url == "http://127.0.0.1:8080/props"
+            server_start = url == "http://127.0.0.1:8080/props"
+            looked_for = looked_for + 1
             return
         end if
         asked = asked + 1
@@ -80,9 +85,11 @@ contains
         body = ""
         message = ""
         if (.not. same_type_as(self, self)) code = 0
-        if (.not. allocated(model)) return
+        if (absent) return
         status = NET_DONE
         code = 200
+        body = "{}"
+        if (.not. allocated(model)) return
         body = '{"model_alias":"x","model_path":"' // model // '"}'
     end subroutine server_take
 
@@ -492,6 +499,7 @@ program test_complete
     call wait()
     call check(asked == 1, "code switched off")
     call complete_start(c, "", "off", "")
+    call look()
     call check(complete_state(c, d, now) == "AI on Ctrl+Space", "off from the start")
     call complete_start(c, "off", "", "")
     call check(complete_state(c, d, now) == "", "no word without suggestions")
@@ -533,6 +541,33 @@ program test_complete
     call typed("c")
     call wait()
     call check(asked == 2, "but again later")
+
+    ! Without a model nothing is announced and it is looked for once in a while.
+    absent = .true.
+    call open_doc("", 1, 1)
+    call check(looked_for == 1 .and. complete_state(c, d, now) == "", "no word without a model")
+    do k = 1, 20
+        call typed("a")
+        call wait()
+    end do
+    call check(looked_for == 1 .and. asked == 0, "no request at a key")
+    call complete_now(c, now)
+    call look()
+    call check(looked_for == 2 .and. asked == 0 .and. complete_state(c, d, now) == "", &
+        "one attempt on request, without a complaint")
+    call complete_start(c, "http://127.0.0.1:8080/infill", "", "")
+    call look()
+    call check(complete_state(c, d, now) == "AI: no answer", "a server the user named is missed")
+    absent = .false.
+    call open_doc("", 1, 1)
+    absent = .true.
+    call complete_start(c, "", "", "")
+    call look()
+    absent = .false.
+    now = now + 11d0
+    call typed("a")
+    call wait()
+    call check(asked == 1 .and. complete_state(c, d, now) == "AI on", "a model that comes later is used")
 
     ! The first line sent stays while the user writes further lines.
     text = ""
