@@ -250,14 +250,14 @@ program test_complete
     call check(index(complete_text(c), "_function_name(a, b) + long") == 1, "and typed along")
     call open_doc("do i = 1, n" // nl // "    b(i) = 1", 2, 13)
     call new_line_answered("end do\nx = 1\n")
+    call check(complete_text(c) == "end do" .and. complete_outdent(c, d) == 4, "the end of a block in its column")
     call check(asked == 2, "asked ahead of the end of a block")
     call answer("\nx = 1\n")
     call look()
     ok = complete_accept(c, d, ACCEPT_LINE, now + 1d0)
-    call doc_fit(d)
     call look()
     call check(buf_all_text(d%b) == "do i = 1, n" // nl // "    b(i) = 1" // nl // "end do", &
-        "the end of a block moves to its place")
+        "and taken there")
     call check(complete_text(c) == nl // "x = 1", "and the suggestion goes on")
     call open_doc("", 1, 1)
     call new_line_answered("a\nb\nc\nd\ne\nf\ng\nh\ni\nj\n")
@@ -528,11 +528,16 @@ program test_complete
     ! On screen: the suggestion stands at the cursor and moves the text down.
     call open_doc("ab()" // nl // "end", 1, 4)
     call typed("x")
-    call draw(", y" // nl // "  z", first, before)
+    call draw(", y" // nl // "  z", 0, first, before)
     call check(first == "   1 ab(x, y)  |       z       |   2 end       ", "drawn as text: " // first)
     call check(before == 10, "the cursor stands before it")
-    call draw("", first, before)
+    call draw("", 0, first, before)
     call check(first == "   1 ab(x)     |   2 end       |               ", "drawn without: " // first)
+
+    call open_doc("do" // nl // "    ", 2, 5)
+    call draw("end do", 4, first, before)
+    call check(first == "   1 do        |   2 end do    |               ", "the end of a block in its column: " // first)
+    call check(before == 15 + 10, "while the cursor stays")
 
     call ui_shutdown()
     if (failures > 0) error stop "completion tests failed"
@@ -592,9 +597,10 @@ contains
         if (.not. found) value = "(missing)"
     end function field
 
-    subroutine draw(ghost, cells, cursor)
+    subroutine draw(ghost, outdent, cells, cursor)
         !! Three rows of 15 cells as text, and the cell with the cursor.
         character(*), intent(in) :: ghost
+        integer, intent(in) :: outdent
         character(len=:), allocatable, intent(out) :: cells
         integer, intent(out) :: cursor
         type(grid_t) :: g
@@ -602,7 +608,7 @@ contains
         integer :: i
         p = palette_for(.true.)
         call grid_alloc(g, 15, 3, p)
-        call draw_text(g, d, p, 1, 3, .true., "", ghost)
+        call draw_text(g, d, p, 1, 3, .true., "", ghost, outdent)
         cells = ""
         cursor = 0
         do i = 1, 45

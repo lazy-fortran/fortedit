@@ -194,7 +194,7 @@ contains
         g%attr(a + 1:a + g%cols) = 0
     end subroutine fill_row
 
-    subroutine draw_text(g, d, p, row0, nrows, focused, query, ghost)
+    subroutine draw_text(g, d, p, row0, nrows, focused, query, ghost, outdent)
         !! The document's text on rows row0 .. row0+nrows-1, with the cursor,
         !! the selection and the matches of `query`. The suggestion `ghost`
         !! appears at the cursor as if it were text.
@@ -204,6 +204,7 @@ contains
         integer, intent(in) :: row0, nrows
         logical, intent(in) :: focused
         character(*), intent(in) :: query, ghost
+        integer, intent(in) :: outdent !! columns it begins left of the cursor
         integer, allocatable :: starts(:), cls(:)
         type(md_state_t) :: st
         integer :: gw, w, l, seg, n, row, i, last, x, cw, k, cp, j, lo(2), hi(2), q
@@ -272,11 +273,14 @@ contains
                 cursor_at = 0
                 if (cursor_line .and. len(ghost) > 0) then
                     call doc_segments(s, w, starts, real_rows)
-                    from = d%cur(2)
+                    from = d%cur(2) - outdent
                     to = from - 1 + scan(ghost // achar(10), achar(10)) - 1
-                    s = s(:from - 1) // ghost(:to - from + 1) // s(from:)
+                    s = s(:from - 1) // ghost(:to - from + 1) // &
+                        repeat(" ", max(0, d%cur(2) - to)) // s(d%cur(2):)
+                    if (outdent > 0) to = max(to, d%cur(2))
+                    if (to < from) s = d%b%lines(l)%s
                     if (to >= from) cls = [cls(:from - 1), spread(MD_TEXT, 1, to - from + 1), &
-                        cls(from:)]
+                        cls(d%cur(2):)]
                 end if
                 call doc_segments(s, w, starts, n)
                 if (.not. (cursor_line .and. len(ghost) > 0)) real_rows = n
@@ -308,7 +312,7 @@ contains
                         in_sel = after(l, i, lo) .and. .not. after(l, i, hi)
                         call cell(k, cp, cw, cls(i), in_sel, bg)
                         if (i >= from .and. i <= to) g%fg(k) = p%ghost_fg
-                        if (i == from .and. to >= from) cursor_at = k
+                        if (i == d%cur(2) .and. to >= from .and. cursor_line) cursor_at = k
                         x = x + cw
                         i = utf8_next(s, i)
                     end do
