@@ -34,7 +34,7 @@ default = ["platform"]
 [dependencies]
 fortui = { git = "https://github.com/lazy-fortran/fortui.git", rev = "cead856071b1139fa2fe2b304b287a21cb9a75db" }
 fortfmt = { git = "https://github.com/lazy-fortran/fortfmt.git", rev = "6d73ce163b531f673f7e176eadf54dc51640407a" }
-fortstd = { git = "https://github.com/lazy-fortran/fortstd.git", rev = "ebe02fcfca0480b70edd64e4e1cfb676d4735f66" }
+fortstd = { git = "https://github.com/lazy-fortran/fortstd.git", rev = "6ecef9d0ccc33817b6fc8398061ef749d118e2e1" }
 
 [extra.fo]
 raise-pins = true
