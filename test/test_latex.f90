@@ -33,7 +33,9 @@ program test_latex
     call piece("no half formula in text", " moves along $\mathbf{b} + \mathbf{c}", -2.9, .false., "", " moves along")
 
     call piece("whole fraction", "\frac{p^2}{2m} + \mu B", -0.7, .true., "H = ", "\frac{p^2}{2m}")
-    call piece("no half fraction", "\frac{p^2}{2m}", -1.1, .true., "H = ", "")
+    call piece("the first piece", "\frac{1}{2m} + \frac{1}{2}", -2.0, .true., "H = ", "\frac{1}{2m}")
+    call piece("no half fraction", "\frac{p^2}{2m}", -3.0, .true., "H = ", "")
+    call piece("right and its bracket", "b\right) + c", -1.6, .true., "\left(a + ", "b\right)")
     call piece("group open before", "p^2}{2m} + \mu B", -1.0, .true., "H = \frac{", "p^2}{2m}")
     call piece("brackets", "\left(a + b\right) c + d", -0.65, .true., "x = ", "\left(a + b\right)")
     call piece("arrow is no bracket", "a \leftarrow b + c", -0.6, .true., "$", "a \leftarrow b + c")

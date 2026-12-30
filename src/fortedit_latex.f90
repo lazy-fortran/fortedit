@@ -16,10 +16,12 @@ module fortedit_latex
         "alignat displaymath math split aligned gathered cases array matrix pmatrix bmatrix " // &
         "vmatrix subequations "
     character(len=*), parameter :: TABLES = " tabular tabularx longtable tikzpicture verbatim lstlisting "
-    ! Log-likelihood down to which a piece is shown. Of 25 places in formulas
-    ! 84 % then show something, 86 % of it as in the original, against 84 % and
-    ! 71 % when the whole line decides.
-    real, parameter :: LEAST_STRICT = -1.2
+    ! Log-likelihood down to which the longest piece of a formula is shown, and
+    ! the first piece of LEAST_PIECE bytes without one. Of 25 places in formulas
+    ! 84 % then show something, 76 % of it as in the original and none cut
+    ! within a group. With the first limit alone it is 68 % and 94 %.
+    real, parameter :: LEAST_STRICT = -1.2, LEAST_FIRST = -3.5
+    integer, parameter :: LEAST_PIECE = 4
     ! Running text: a phrase of some ten words. It only keeps out rambling.
     real, parameter :: LEAST_PROSE = -10.0
     integer, parameter :: LEAST_BYTES = 2
@@ -204,7 +206,12 @@ contains
         known = ended
         do k = from, to
             total = total + likely(k)
-            if (total < merge(LEAST_STRICT, LEAST_PROSE, strict)) then
+            if (strict .and. total < LEAST_STRICT) then
+                known = last >= from
+                if (known) known = len_trim(adjustl(raw(from:last))) >= LEAST_PIECE
+                if (known) exit
+            end if
+            if (total < merge(LEAST_FIRST, LEAST_PROSE, strict)) then
                 known = .true.
                 exit
             end if
@@ -214,7 +221,13 @@ contains
             if (strict) then
                 ! An operator waits for its other side.
                 if (k < to .and. scan(raw(k:k), "+-=*/<>&,") == 1) cycle
-                last = k
+                if (total >= LEAST_STRICT) then
+                    last = k
+                else if (len_trim(adjustl(raw(from:k))) >= LEAST_PIECE) then
+                    last = k
+                    known = .true.
+                    exit
+                end if
                 cycle
             end if
             if (invents_key(raw(from:k)) .and. total < LEAST_STRICT) then
@@ -257,6 +270,11 @@ contains
             ! The argument of a command or an index follows.
             if (scan(t(k + 1:k + 1), "{_^") == 1) return
             if (t(k:k) == "-" .and. is_word(t(k + 1:k + 1))) return
+            ! \left and \right come with their bracket.
+            i = index(t(:k), BACKSLASH, back=.true.)
+            if (i > 0) then
+                if (is_one_of(t(i + 1:k), " left right big Big bigg Bigg bigl bigr Bigl Bigr ")) return
+            end if
         end if
         depth = 0
         brackets = 0
