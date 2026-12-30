@@ -332,14 +332,19 @@ contains
         if (len(rest) > 0) call fit_indentation(d, len(d%b%lines(el)%s) + 1)
     end subroutine fortran_newline
 
-    subroutine doc_fit(d)
+    subroutine doc_fit(d, accepted)
         !! After typing at the end of a line of Fortran: break it when it is too
-        !! long, and indent the end of a block as soon as it is one.
+        !! long, put a line in its column with its first character, whatever
+        !! blanks were typed, and the end of a block as soon as it is one. An
+        !! accepted suggestion puts its line in its column in any case.
         type(doc_t), intent(inout) :: d
+        logical, intent(in), optional :: accepted
         character(len=:), allocatable :: before, lines
         integer :: first, lead, k
-        logical :: ok
+        logical :: ok, whole
         if (.not. doc_is_formatted(d) .or. doc_has_selection(d)) return
+        whole = .false.
+        if (present(accepted)) whole = accepted
         associate (s => d%b%lines(d%cur(1))%s)
             if (len_trim(s(d%cur(2):)) > 0) return
             before = s(:d%cur(2) - 1)
@@ -357,7 +362,7 @@ contains
             if (.not. ok .or. count_lines(lines) == d%cur(1) - first + 1) return
             lines = lines // repeat(" ", len(before) - len_trim(before))
             call replace_to_cursor(d, first, lines)
-        else if (may_end_block(before)) then
+        else if (whole .or. may_end_block(before) .or. begins_statement(before)) then
             call fit_indentation(d, d%cur(2))
         end if
     end subroutine doc_fit
@@ -484,6 +489,35 @@ contains
         call touched(d, l)
         call place(d, l, max(1, d%cur(2) + new - old))
     end subroutine fit_indentation
+
+    pure logical function begins_statement(before) result(r)
+        !! Its first character was typed. Not a label or a preprocessor line.
+        character(*), intent(in) :: before
+        character(len=:), allocatable :: t
+        t = trim(adjustl(before))
+        r = len(t) == 1
+        if (r) r = verify(t, "0123456789#") == 1
+    end function begins_statement
+
+    subroutine indent_blank_line(d)
+        !! Tab on an empty line of Fortran: the blanks its statement will have.
+        type(doc_t), intent(inout) :: d
+        character(len=:), allocatable :: lines
+        integer :: first, lead, l, el, ec
+        logical :: ok
+        l = d%cur(1)
+        first = l
+        call format_end(buf_text(d%b, 1, 1, l, 1), first, lines, lead, ok, continue_open=.false.)
+        if (.not. ok) return
+        call buf_break_group(d%b)
+        if (len(d%b%lines(l)%s) /= lead) then
+            call buf_delete(d%b, l, 1, l, len(d%b%lines(l)%s) + 1, d%cur)
+            call buf_insert(d%b, l, 1, repeat(" ", lead), el, ec, d%cur)
+            call touched(d, l)
+        end if
+        d%last = LAST_OTHER
+        call place(d, l, lead + 1)
+    end subroutine indent_blank_line
 
     pure logical function may_end_block(before) result(r)
         !! The line begins like a statement that stands further left than the
@@ -683,6 +717,10 @@ contains
         character(len=TAB_WIDTH) :: pad
         pad = repeat(" ", TAB_WIDTH)
         if (.not. doc_has_selection(d) .and. .not. outdent) then
+            if (doc_is_formatted(d) .and. len_trim(d%b%lines(d%cur(1))%s) == 0) then
+                call indent_blank_line(d)
+                return
+            end if
             n = TAB_WIDTH - modulo(doc_line_width(d%b%lines(d%cur(1))%s(1:d%cur(2) - 1)), &
                 TAB_WIDTH)
             call doc_insert(d, repeat(" ", n))
