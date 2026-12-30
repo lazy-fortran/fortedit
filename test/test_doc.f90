@@ -40,6 +40,27 @@ program test_doc
     call doc_undo(d)
     call check(buf_all_text(d%b) == "ab ", "undo takes back the last word")
 
+    ! A selection that is pulled to another place of the text, behind it, before
+    ! it and into itself, and a text from elsewhere.
+    call doc_new(d, "one two" // nl // "three")
+    call select([1, 1], [1, 5])
+    call doc_drop(d, "one ", [1, 8], .true.)
+    call check(buf_all_text(d%b) == "twoone " // nl // "three", "moved behind on its line")
+    call check(doc_selection(d) == "one ", "and still selected")
+    call doc_undo(d)
+    call check(buf_all_text(d%b) == "one two" // nl // "three", "one undo step")
+    call select([1, 5], [2, 3])
+    call doc_drop(d, "two" // nl // "th", [2, 6], .true.)
+    call check(buf_all_text(d%b) == "one reetwo" // nl // "th", "over two lines")
+    call doc_new(d, "one two" // nl // "three")
+    call select([2, 1], [2, 6])
+    call doc_drop(d, "three", [1, 4], .true.)
+    call check(buf_all_text(d%b) == "onethree two" // nl, "moved to a line before")
+    call doc_drop(d, "three", [1, 5], .true.)
+    call check(buf_all_text(d%b) == "onethree two" // nl, "into itself: nothing")
+    call doc_drop(d, "x" // nl // "y", [2, 1], .false.)
+    call check(buf_all_text(d%b) == "onethree two" // nl // "x" // nl // "y", "a text from elsewhere")
+
     ! Wrapping after the last space that fits.
     call doc_segments("aaaa bbbb cccc", 10, starts, n)
     call check(n == 2 .and. starts(2) == 11, "wrap after a space")
@@ -87,6 +108,12 @@ program test_doc
     print '(a)', "editing tests passed"
 
 contains
+
+    subroutine select(from, to)
+        integer, intent(in) :: from(2), to(2)
+        d%anc = from
+        d%cur = to
+    end subroutine select
 
     subroutine at(l, c)
         !! Cursor at (l, c) without a selection.
