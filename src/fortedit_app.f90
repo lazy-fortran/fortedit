@@ -28,6 +28,8 @@ module fortedit_app
     ! The prompt on the status line.
     integer :: prompt = P_NONE, find_from(2) = [1, 1]
     character(len=:), allocatable :: prompt_text
+    ! The file that "Save as" has asked about, since it exists.
+    character(len=:), allocatable :: asked
     ! Unsaved changes confirmed by pressing Close or Quit twice.
     logical :: confirm_close = .false., confirm_quit = .false.
     real :: font_size = 14.0
@@ -68,6 +70,7 @@ contains
         clip = ""
         query = ""
         prompt_text = ""
+        asked = ""
         shown_title = ""
         pal = palette_for(theme%dark .or. ui_get_backend_is_tui())
         call ui_set_window_background(pal%bg)
@@ -979,7 +982,9 @@ contains
                 case (P_OPEN)
                     if (len(prompt_text) > 0) call open_file(full_path(prompt_text))
                 case (P_SAVE_AS)
-                    if (len(prompt_text) > 0) call save_as(full_path(prompt_text))
+                    if (len(prompt_text) > 0) then
+                        if (.not. save_as(full_path(prompt_text))) return
+                    end if
                 end select
             end if
             prompt = P_NONE
@@ -1040,6 +1045,7 @@ contains
         character(*), intent(in) :: initial
         prompt = kind
         prompt_text = initial
+        asked = ""
         if (ndocs > 0) find_from = docs(active)%cur
         if (kind == P_FIND .and. ndocs > 0) then
             if (doc_has_selection(docs(active)) .and. docs(active)%cur(1) == docs(active)%anc(1)) &
@@ -1055,6 +1061,10 @@ contains
         integer :: line, ios
         logical :: found, changed
         changed = .false.
+        if (len(asked) > 0 .and. p%key /= KEY_ENTER) then
+            asked = ""
+            message = ""
+        end if
         select case (p%key)
         case (KEY_NONE, KEY_SPACE)
             if (iand(p%mods, MOD_CTRL + MOD_META) /= 0) return
@@ -1095,7 +1105,9 @@ contains
             case (P_OPEN)
                 if (len(prompt_text) > 0) call open_file(full_path(prompt_text))
             case (P_SAVE_AS)
-                if (len(prompt_text) > 0) call save_as(full_path(prompt_text))
+                if (len(prompt_text) > 0) then
+                    if (.not. save_as(full_path(prompt_text))) return
+                end if
             end select
             prompt = P_NONE
             return
@@ -1120,9 +1132,18 @@ contains
         end if
     end function full_path
 
-    subroutine save_as(path)
+    logical function save_as(path) result(is_done)
+        !! False: another file is there, and the prompt stays with the question.
         character(*), intent(in) :: path
         logical :: ok
+        is_done = path == docs(active)%b%path .or. path == asked .or. .not. sys_exists(path) .or. &
+            sys_is_dir(path)
+        if (.not. is_done) then
+            asked = path
+            message = "It exists: Enter again replaces it"
+            return
+        end if
+        asked = ""
         call buf_save(docs(active)%b, ok, path)
         if (ok) then
             docs(active)%name = path(index(path, "/", back=.true.) + 1:)
@@ -1131,7 +1152,7 @@ contains
         else
             message = "Could not save " // path
         end if
-    end subroutine save_as
+    end function save_as
 
     subroutine complete_path()
         !! Complete the prompt to the longest prefix shared by the matching
