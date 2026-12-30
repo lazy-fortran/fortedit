@@ -9,3 +9,4 @@ Terminal=false
 Categories=Utility;TextEditor;Development;
 MimeType=text/plain;text/markdown;text/x-markdown;
 StartupNotify=false
+X-FortUI=true
