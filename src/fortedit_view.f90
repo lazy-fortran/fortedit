@@ -14,7 +14,8 @@ module fortedit_view
     implicit none
     private
 
-    public :: palette_t, palette_for, grid_t, grid_alloc, draw_text, draw_bar, gutter_width
+    public :: palette_t, palette_for, grid_t, grid_alloc, draw_text, draw_bar, gutter_width, &
+        block_cursor
 
     type :: palette_t
         integer(int32) :: bg, fg, gutter, gutter_bg, line_bg, sel_bg, find_bg, bar_bg, bar_fg, &
@@ -405,6 +406,20 @@ contains
             end do
         end subroutine ghost_rows
     end subroutine draw_text
+
+    subroutine block_cursor(g, p)
+        !! For a terminal, which has no bar between cells: the cell of the cursor
+        !! filled. An underlined one belongs to text without the focus.
+        type(grid_t), intent(inout) :: g
+        type(palette_t), intent(in) :: p
+        logical :: here(size(g%attr))
+        here = iand(g%attr, CELL_CURSOR) /= 0 .and. &
+            (iand(g%attr, CELL_BAR) /= 0 .or. iand(g%attr, CELL_UNDERLINE) == 0)
+        where (here)
+            g%fg = p%bg
+            g%bg = p%accent
+        end where
+    end subroutine block_cursor
 
     pure function detabbed(s) result(t)
         !! `s` with its tabs as four blanks.

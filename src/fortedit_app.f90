@@ -205,6 +205,7 @@ contains
                 call draw_bar(grid, grid%rows, left, right, pal)
             end if
         end if
+        if (ui_get_backend_is_tui()) call block_cursor(grid, pal)
     end subroutine compose
 
     function language() result(name)
