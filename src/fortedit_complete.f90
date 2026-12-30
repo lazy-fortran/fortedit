@@ -19,6 +19,7 @@ module fortedit_complete
     use fortedit_format, only: format_end
     use fortedit_context, only: context_t, context_search, context_update
     use fortedit_fortran, only: opens_block, closes_block
+    use fortedit_latex, only: latex_is_strict, latex_end
     implicit none
     private
 
@@ -510,7 +511,7 @@ contains
         character(len=*), parameter :: BLANKS = " " // TAB // CR
         character(len=:), allocatable :: rest, next, line
         integer :: from, to, k, lines, base
-        logical :: ended
+        logical :: ended, known
         text = ""
         line_known = .false.
         doubtful = .false.
@@ -551,7 +552,19 @@ contains
                         exit
                     end if
                 end if
-                if (.not. (c%wanted .and. .not. c%for_ahead) .and. &
+                if (d%latex .and. lines == 0 .and. .not. (c%wanted .and. .not. c%for_ahead)) then
+                    call latex_end(raw, c%likely, from, to, ended, is_strict(c, d), latex_before(), &
+                        k, known)
+                    if (.not. known) exit
+                    doubtful = k == 0
+                    if (k < from - 1 + len(line)) then
+                        line_known = k > 0
+                        if (line_known) text = raw(:k)
+                        whole = .true.
+                        exit
+                    end if
+                    k = index(raw(from:), NL)
+                else if (.not. (c%wanted .and. .not. c%for_ahead) .and. &
                     sum(c%likely(from:to)) < LEAST_LOG_LIKELIHOOD) then
                     doubtful = lines == 0
                     if (doubtful .and. .not. ended) exit
@@ -606,6 +619,29 @@ contains
                 k = index(raw(from:), NL)
             end do
         end associate
+    contains
+        function latex_before() result(line)
+            !! The line that raw(from:) goes on, up to there.
+            character(len=:), allocatable :: line
+            line = ""
+            if (from > 1) return
+            line = d%b%lines(d%cur(1))%s(:d%cur(2) - 1)
+            if (c%for_ahead) line = line // rest_of(c)
+            line = line(index(line, NL, back=.true.) + 1:)
+        end function latex_before
+
+        logical function is_strict(c, d)
+            type(completion_t), intent(in) :: c
+            type(doc_t), intent(in) :: d
+            character(len=:), allocatable :: above
+            integer :: first
+            first = max(1, d%cur(1) - LINES_USUAL)
+            above = buf_text(d%b, first, 1, d%cur(1), d%cur(2))
+            if (c%for_ahead) above = above // rest_of(c)
+            if (from > 1) above = above // NL
+            first = index(above, NL, back=.true.)
+            is_strict = latex_is_strict(above(:first), above(first + 1:))
+        end function is_strict
     end subroutine shape
 
     pure integer function sure_end(raw, likely, from, to) result(last)

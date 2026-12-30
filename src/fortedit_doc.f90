@@ -6,6 +6,7 @@ module fortedit_doc
     use fortedit_buffer
     use fortedit_markdown, only: md_state_t, md_line
     use fortedit_fortran, only: is_fortran, is_fixed_form
+    use fortedit_latex, only: is_latex, latex_line
     use fortedit_format, only: format_end, format_all, LINE_LENGTH
     implicit none
     private
@@ -31,7 +32,7 @@ module fortedit_doc
         ! Highlighting state before each line, valid up to line `valid`.
         type(md_state_t), allocatable :: states(:)
         integer :: valid = 0
-        logical :: markdown = .true., fortran = .false., fixed_form = .false.
+        logical :: markdown = .true., fortran = .false., fixed_form = .false., latex = .false.
         integer :: last = LAST_OTHER
         character(len=:), allocatable :: name
     end type doc_t
@@ -79,6 +80,8 @@ contains
         character(*), intent(in) :: path
         d%markdown = is_markdown(path)
         d%fortran = is_fortran(path)
+        d%latex = is_latex(path)
+        d%valid = 0
         d%fixed_form = is_fixed_form(path)
     end subroutine doc_set_language
 
@@ -127,7 +130,11 @@ contains
         do l = d%valid, last - 1
             st = d%states(l)
             allocate(cls(max(1, len(d%b%lines(l)%s))))
-            call md_line(d%b%lines(l)%s, l == 1, st, cls)
+            if (d%latex) then
+                call latex_line(d%b%lines(l)%s, st, cls)
+            else
+                call md_line(d%b%lines(l)%s, l == 1, st, cls)
+            end if
             deallocate(cls)
             d%states(l + 1) = st
         end do
