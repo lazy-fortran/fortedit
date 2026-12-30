@@ -205,7 +205,12 @@ contains
         total = 0.0
         known = ended
         do k = from, to
-            total = total + likely(k)
+            if (verify(raw(from:k - 1), " ") == 0 .and. likely(k) < 0.0) then
+                ! How far to indent is no doubt about what follows.
+                total = likely(k)
+            else
+                total = total + likely(k)
+            end if
             if (strict .and. total < LEAST_STRICT) then
                 known = last >= from
                 if (known) known = len_trim(adjustl(raw(from:last))) >= LEAST_PIECE
@@ -269,6 +274,8 @@ contains
             if (is_word(t(k:k)) .and. is_word(t(k + 1:k + 1))) return
             ! The argument of a command or an index follows.
             if (scan(t(k + 1:k + 1), "{_^") == 1) return
+            ! The end of the group belongs to it.
+            if (t(k + 1:k + 1) == "}") return
             if (t(k:k) == "-" .and. is_word(t(k + 1:k + 1))) return
             ! \left and \right come with their bracket.
             i = index(t(:k), BACKSLASH, back=.true.)

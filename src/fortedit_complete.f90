@@ -619,6 +619,10 @@ contains
                 k = index(raw(from:), NL)
             end do
         end associate
+        if (d%latex .and. from == 1 .and. len_trim(text) > 0) then
+            ! On an empty line the user has indented already.
+            if (len_trim(latex_before()) == 0) text = text(verify(text, " "):)
+        end if
     contains
         function latex_before() result(line)
             !! The line that raw(from:) goes on, up to there.
