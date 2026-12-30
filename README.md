@@ -67,6 +67,9 @@ takes it, and typing the same letters keeps it.
   of at least one in twenty. Of a less likely one only the words at its
   beginning that are nearly certain appear. The status line then changes from
   `AI on` to `AI on Ctrl+Space`, and these keys show all of it.
+- In LaTeX, text goes on to the end of a sentence or phrase, also when another
+  wording is as likely. Formulas go on in whole pieces, never within a group,
+  and invented keys of `\cite` and `\ref` stay out.
 - In Markdown and plain text suggestions come only on Ctrl+Space.
 - In Fortran the model also sees the types, constants and procedure headers the
   file uses from other modules of the project and of its fpm dependencies.

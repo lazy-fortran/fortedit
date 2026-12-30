@@ -19,8 +19,9 @@ module fortedit_latex
     ! Log-likelihood down to which the longest piece of a formula is shown, and
     ! the first piece of LEAST_PIECE bytes without one. Of 25 places in formulas
     ! 84 % then show something, 76 % of it as in the original and none cut
-    ! within a group. With the first limit alone it is 68 % and 94 %.
-    real, parameter :: LEAST_STRICT = -1.2, LEAST_FIRST = -3.5
+    ! within a group, the same for a second limit of -3.5 and -5. At -6 a
+    ! typical \left( ... \right) fits. The first limit alone gives 68 % and 94 %.
+    real, parameter :: LEAST_STRICT = -1.2, LEAST_FIRST = -6.0
     integer, parameter :: LEAST_PIECE = 4
     ! Running text: a phrase of some ten words. It only keeps out rambling.
     real, parameter :: LEAST_PROSE = -10.0

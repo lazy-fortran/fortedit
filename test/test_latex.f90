@@ -34,7 +34,7 @@ program test_latex
 
     call piece("whole fraction", "\frac{p^2}{2m} + \mu B", -0.7, .true., "H = ", "\frac{p^2}{2m}")
     call piece("the first piece", "\frac{1}{2m} + \frac{1}{2}", -2.0, .true., "H = ", "\frac{1}{2m}")
-    call piece("no half fraction", "\frac{p^2}{2m}", -3.0, .true., "H = ", "")
+    call piece("no half fraction", "\frac{p^2}{2m}", -5.0, .true., "H = ", "")
     call piece("right and its bracket", "b\right) + c", -1.6, .true., "\left(a + ", "b\right)")
     call piece("group open before", "p^2}{2m} + \mu B", -1.2, .true., "H = \frac{", "p^2}{2m}")
     call piece("brackets", "\left(a + b\right) c + d", -0.65, .true., "x = ", "\left(a + b\right)")
