@@ -704,7 +704,7 @@ contains
             case (KEY_TAB)
                 if (.not. shift) then
                     if (complete_accept(completion, d, ACCEPT_LINE, ui_time())) then
-                        call doc_fit(d)
+                        call doc_fit(d, accepted=.true.)
                         return
                     end if
                 end if
@@ -718,7 +718,7 @@ contains
             case (KEY_ARROW_RIGHT)
                 if (word .and. .not. shift) then
                     if (complete_accept(completion, d, ACCEPT_WORD, ui_time())) then
-                        call doc_fit(d)
+                        call doc_fit(d, accepted=.true.)
                         return
                     end if
                 end if

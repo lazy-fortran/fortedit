@@ -76,6 +76,30 @@ program test_format
     call doc_format(d, ok)
     call check("selected lines", "if(a)then" // nl // "    b = 1" // nl // "c=2" // nl // "endif")
 
+    ! Blanks and Tabs of habit, on a line that is indented already.
+    call open_text("", 1, 1)
+    call type_text("program p" // nl // "    integer :: i" // nl // achar(9) // "do i = 1, 3" // nl // &
+        "  print *, i" // nl // achar(9) // achar(9) // "a")
+    call check("own blanks", "program p" // nl // "    integer :: i" // nl // "    do i = 1, 3" // nl // &
+        "        print *, i" // nl // "        a")
+    call open_text("do i = 1, 3" // nl // nl // "end do", 2, 1)
+    call type_text(achar(9))
+    if (d%cur(2) /= 5) call fail("Tab on an empty line")
+    call type_text(achar(9))
+    if (d%cur(2) /= 5) call fail("a second Tab")
+
+    ! Enter, blanks and Tabs in a statement that goes on, labels and directives.
+    call open_text("", 1, 1)
+    call type_text("x = a + &" // nl // achar(9) // "b" // nl // "10 continue" // nl // "#ifdef A")
+    call check("no statements", "x = a + &" // nl // "    b" // nl // "10 continue" // nl // "#ifdef A")
+
+    ! A suggestion that was accepted on a line that stood wrong.
+    call open_text("do i = 1, 3" // nl // "          a = i", 2, 16)
+    call doc_fit(d)
+    call check("not touched by typing", "do i = 1, 3" // nl // "          a = i")
+    call doc_fit(d, accepted=.true.)
+    call check("accepted", "do i = 1, 3" // nl // "    a = i")
+
     ! Other languages and fixed form are left alone.
     call open_text("", 1, 1, "a.py")
     call type_text("if a:" // nl // "x=1")
@@ -111,6 +135,8 @@ contains
         do k = 1, len(text)
             if (text(k:k) == nl) then
                 call doc_newline(d)
+            else if (text(k:k) == achar(9)) then
+                call doc_indent(d, .false.)
             else
                 call doc_insert(d, text(k:k))
                 if (text(k:k) /= " ") call doc_fit(d)
