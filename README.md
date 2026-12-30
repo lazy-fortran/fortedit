@@ -85,12 +85,16 @@ takes it, and typing the same letters keeps it.
 | `FED_COMPLETION_DELAY` | milliseconds without a key before one appears |
 
 The suggestions come from a model on a
-[llama.cpp](https://github.com/ggml-org/llama.cpp) server that offers `/infill`,
+[llama.cpp](https://github.com/ggml-org/llama.cpp) server,
 for example
 
 ```sh
 llama-server -m Qwen2.5-Coder-14B.Q4_K_M.gguf -c 16384 -b 8192 --port 8080
 ```
+
+`fed` asks the server which model it has loaded. Models whose marks llama.cpp
+knows, such as Qwen2.5-Coder, DeepSeek-Coder and Granite, are asked by
+`/infill`, Seed-Coder, Mellum and Codestral with a prompt of their own form.
 
 `-b 8192` matters: the server uses at most three quarters of it for the text
 before the cursor. If that is less than `fed` sends (up to 8 kB), the server
