@@ -8,7 +8,7 @@ module fortedit_app
     use fortui_frame, only: CELL_CURSOR
     use fortui_input, only: KEY_NONE, POINTER_TOUCH
     use fortedit_sys
-    use fortedit_buffer, only: buf_save, buf_dirty, utf8_encode, utf8_prev
+    use fortedit_buffer, only: buf_save, buf_dirty, buf_is_outdated, utf8_encode, utf8_prev
     use fortedit_doc
     use fortedit_complete
     use fortedit_view
@@ -32,6 +32,8 @@ module fortedit_app
     character(len=:), allocatable :: asked
     ! Unsaved changes confirmed by pressing Close or Quit twice.
     logical :: confirm_close = .false., confirm_quit = .false.
+    ! The same for a file that another program changed.
+    logical :: confirm_save = .false.
     real :: font_size = 14.0
     type(palette_t) :: pal
     type(grid_t) :: grid
@@ -293,6 +295,7 @@ contains
         active = k
         prompt = P_NONE
         confirm_close = .false.
+        confirm_save = .false.
     end subroutine show_tab
 
     subroutine move_doc(from, to)
@@ -360,6 +363,14 @@ contains
             call open_prompt(P_SAVE_AS, docs(active)%b%path)
             return
         end if
+        if (.not. confirm_save) then
+            confirm_save = buf_is_outdated(docs(active)%b)
+            if (confirm_save) then
+                message = "Changed by another program: Ctrl+S again overwrites it"
+                return
+            end if
+        end if
+        confirm_save = .false.
         call buf_save(docs(active)%b, ok)
         if (ok) then
             message = "Saved"
@@ -457,6 +468,8 @@ contains
                 call doc_open(d, file, ok)
                 if (.not. ok) cycle
                 d%b%path = path
+                ! That was the kept text, not the file.
+                if (allocated(d%b%seen)) deallocate (d%b%seen)
                 if (len(path) > 0) then
                     d%name = path(index(path, "/", back=.true.) + 1:)
                 else
@@ -703,6 +716,8 @@ contains
                 confirm_close = .false.
             if (achar(max(0, p%code)) /= "q" .and. achar(max(0, p%code)) /= "Q") &
                 confirm_quit = .false.
+            if (achar(max(0, p%code)) /= "s" .and. achar(max(0, p%code)) /= "S") &
+                confirm_save = .false.
             return
         end if
         if (prompt /= P_NONE) then
@@ -715,6 +730,7 @@ contains
                 if (.not. (iand(p%mods, MOD_CTRL) /= 0 .and. p%key == KEY_ESCAPE)) then
                     confirm_close = .false.
                     confirm_quit = .false.
+                    confirm_save = .false.
                 end if
             end if
         end if
@@ -729,6 +745,7 @@ contains
                 if (ctrl .or. iand(p%mods, MOD_META) /= 0) return
                 confirm_close = .false.
                 confirm_quit = .false.
+                confirm_save = .false.
                 call doc_insert(d, utf8_encode(p%code))
                 call doc_fit(d)
             case (KEY_SPACE)
@@ -1136,8 +1153,8 @@ contains
         !! False: another file is there, and the prompt stays with the question.
         character(*), intent(in) :: path
         logical :: ok
-        is_done = path == docs(active)%b%path .or. path == asked .or. .not. sys_exists(path) .or. &
-            sys_is_dir(path)
+        is_done = path == asked .or. .not. sys_exists(path) .or. sys_is_dir(path)
+        if (path == docs(active)%b%path .and. .not. is_done) is_done = .not. buf_is_outdated(docs(active)%b)
         if (.not. is_done) then
             asked = path
             message = "It exists: Enter again replaces it"

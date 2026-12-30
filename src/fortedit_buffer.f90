@@ -3,10 +3,11 @@ module fortedit_buffer
     !! byte), both from 1; byte len+1 is the end of a line. Loading and saving
     !! keep the file's bytes: line ends (LF or CRLF) and the final newline.
     use fortedit_sys, only: sys_read_file, sys_write_file
+    use fortstd_hash, only: sha256_string
     implicit none
     private
 
-    public :: buffer_t, line_t, buf_init, buf_load, buf_save, buf_insert, buf_delete, &
+    public :: buffer_t, line_t, buf_init, buf_load, buf_save, buf_is_outdated, buf_insert, buf_delete, &
         buf_text, buf_undo, buf_redo, buf_break_group, buf_dirty, buf_all_text
     public :: utf8_next, utf8_prev, utf8_decode, utf8_encode
 
@@ -27,6 +28,9 @@ module fortedit_buffer
         integer :: n = 0
         character(len=:), allocatable :: path
         logical :: crlf = .false.
+        ! Checksum of the file as it was read or written last: empty without
+        ! a file, not allocated where nobody knows.
+        character(len=:), allocatable :: seen
         ! `version` counts edits; `saved` is the version on disk.
         integer :: version = 0, saved = 0
         type(edit_t), allocatable :: undo(:), redo(:)
@@ -174,7 +178,10 @@ contains
         call buf_init(b)
         b%path = path
         call sys_read_file(path, text, ok, exists)
-        if (.not. ok .or. .not. exists) return
+        if (.not. ok) return
+        b%seen = ""
+        if (.not. exists) return
+        b%seen = sha256_string(text)
         b%crlf = only_crlf(text)
         b%replaying = .true.
         call set_text(b, text)
@@ -232,7 +239,20 @@ contains
         if (.not. ok) return
         b%path = to
         b%saved = b%version
+        b%seen = sha256_string(text)
     end subroutine buf_save
+
+    logical function buf_is_outdated(b) result(is_outdated)
+        !! Another program has written the file since. One that it removed can
+        !! be written without a loss.
+        type(buffer_t), intent(in) :: b
+        character(len=:), allocatable :: text
+        logical :: ok, exists
+        is_outdated = .false.
+        if (.not. allocated(b%seen)) return
+        call sys_read_file(b%path, text, ok, exists)
+        if (ok .and. exists) is_outdated = sha256_string(text) /= b%seen
+    end function buf_is_outdated
 
     logical function buf_dirty(b)
         type(buffer_t), intent(in) :: b
