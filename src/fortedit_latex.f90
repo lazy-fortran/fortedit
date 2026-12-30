@@ -236,7 +236,8 @@ contains
                 end if
                 cycle
             end if
-            if (invents_key(raw(from:k)) .and. total < LEAST_STRICT) then
+            if (total < LEAST_STRICT .and. (invents_key(raw(from:k)) .or. &
+                invents_number(raw(from:k), before))) then
                 known = .true.
                 exit
             end if
@@ -314,6 +315,13 @@ contains
         character(*), intent(in) :: t
         invents_key = index(t, BACKSLASH // "cite") > 0 .or. index(t, "ref{") > 0
     end function invents_key
+
+    pure logical function invents_number(t, before)
+        !! `t` ends with a digit outside of formulas: a date, a year, a value.
+        character(*), intent(in) :: t, before
+        invents_number = t(len(t):) >= "0" .and. t(len(t):) <= "9"
+        if (invents_number) invents_number = modulo(dollars(before // t), 2) == 0
+    end function invents_number
 
     pure logical function is_link(t, before)
         !! The last word of `before` and `t` connects to a next one.

@@ -419,9 +419,10 @@ program test_complete
     call wait()
     call check(complete_text(c) == " field line is straight.", "to the end of the sentence, though unlikely")
     call complete_toggle(c, d)
+    k = asked
     call typed("b")
     call wait()
-    call check(asked == 1 .and. complete_state(c, d, now) == "AI on Ctrl+Space", "until switched off")
+    call check(asked == k .and. complete_state(c, d, now) == "AI on Ctrl+Space", "until switched off")
     ! In a fence of Markdown it is code, where the likelihood of the line counts.
     call open_doc("```" // nl // "x", 2, 2)
     d%name = "notes.md"
