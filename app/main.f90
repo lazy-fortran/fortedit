@@ -1,7 +1,7 @@
 program fed
     !! fortedit's command. `fed FILE...` opens the files in the terminal it
-    !! runs in, or as tabs of the editor window when the desktop is the one in
-    !! front of the user (see fortedit_launch).
+    !! runs in, or as tabs of an editor window that is open in front of the user
+    !! (see fortedit_launch).
     use iso_fortran_env, only: error_unit
     use fortui, only: ui_run, ui_shutdown, ui_instance_send
     use fortui_backends, only: ui_init
@@ -35,8 +35,10 @@ program fed
     end if
     call gather_facts(forced, facts)
     mode = launch_mode(facts)
-    if (mode == MODE_GUI) then
+    if (mode /= MODE_TTY) then
         if (hand_over()) stop
+    end if
+    if (mode == MODE_GUI) then
         if (start_window()) stop
         if (.not. facts%tty) then
             write(error_unit, '(a)') "fed: could not start the editor window"
@@ -98,11 +100,10 @@ contains
     subroutine usage()
         write(*, '(a)') "usage: fed [-g|--gui] [-t|--tty] [FILE...]", &
             "", &
-            "Open FILEs in fortedit. In a terminal of an ssh session (also inside tmux),", &
-            "or without a display, fed edits in the terminal. Otherwise the files open", &
-            "as tabs of the editor window, which starts when none runs.", &
+            "Open FILEs in fortedit, in this terminal. When an editor window is open on the", &
+            "desktop, they become tabs of it, except in ssh sessions (also inside tmux).", &
             "", &
-            "  -g, --gui   always use the window", &
+            "  -g, --gui   use the window, which starts when none runs", &
             "  -t, --tty   always edit in this terminal", &
             "", &
             "Keys (Cmd on macOS for Ctrl): Ctrl+S save, Ctrl+O open, Ctrl+N new tab,", &

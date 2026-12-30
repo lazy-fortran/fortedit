@@ -142,7 +142,7 @@ program test_complete
     call check(asked == 0, "nothing is asked while keys come")
     call wait()
     call check(asked == 1, "asked after the pause")
-    call check(field("input_prefix") == "x = f", "the text before the cursor")
+    call check(field("input_prefix") == "! a.f90" // nl // "x = f", "the text before the cursor")
     call check(field("input_suffix") == nl // "end", "the text behind the cursor")
 
     ! The answer appears once its line is known and the keys rest.
@@ -160,7 +160,8 @@ program test_complete
 
     ! What follows is fetched ahead, as if the suggestion were accepted.
     call check(asked == 2, "asked ahead")
-    call check(field("input_prefix") == "x = foo(a, b)", "ahead: behind the suggestion")
+    call check(field("input_prefix") == "! a.f90" // nl // "x = foo(a, b)", &
+        "ahead: behind the suggestion")
     call answer("\n  y = 2\n")
     call look()
 
@@ -170,9 +171,9 @@ program test_complete
     ok = complete_accept(c, d, ACCEPT_LINE, now)
     call look()
     call check(ok .and. buf_all_text(d%b) == "x = foo(a, b)" // nl // "end", "accepted")
-    call check(complete_text(c) == nl // "  y = 2", "the next one shows at once")
+    call check(complete_text(c) == nl // "y = 2", "the next one shows at once, indented")
     ok = complete_accept(c, d, ACCEPT_LINE, now)
-    call check(buf_all_text(d%b) == "x = foo(a, b)" // nl // "  y = 2" // nl // "end", &
+    call check(buf_all_text(d%b) == "x = foo(a, b)" // nl // "y = 2" // nl // "end", &
         "a new line accepted")
     call doc_undo(d)
     call check(buf_all_text(d%b) == "x = foo(a, b)" // nl // "end", "one undo step each")
@@ -231,9 +232,33 @@ program test_complete
     call open_doc("  if (a) then" // nl // "    b = 1" // nl // "  end if", 2, 10)
     call new_line_answered("c = 1\n   d = 2\n")
     call check(complete_text(c) == "c = 1", "a line further left ends the block")
-    call open_doc("  do i = 1, n" // nl // "  x = 3" // nl // "  y = 4", 1, 14)
-    call new_line_answered("  a = 1\n  end do\n\n  z = 5")
-    call check(complete_text(c) == "  a = 1" // nl // "  end do", "below the head of a block")
+    call open_doc("program p" // nl // "  do i = 1, n" // nl // "  x = 3" // nl // "  y = 4", 2, 14)
+    call new_line_answered("a = 1\n  end do\n\n  z = 5")
+    call check(complete_text(c) == "a = 1" // nl // "  end do", "below the head of a block")
+
+    ! The suggestion stands as it will be formatted: broken where it is too
+    ! long. Taken line by line it stays, also when the end of a block moves.
+    call open_doc("", 1, 1)
+    call typed("x = ")
+    call wait()
+    call answer(repeat("long_function_name(a,b) + ", 4) // "c\n")
+    call wait()
+    call wait()
+    call check(complete_text(c) == repeat("long_function_name(a, b) + ", 3) // "&" // nl // &
+        "    long_function_name(a, b) + c", "a long line broken")
+    call typed("long")
+    call check(index(complete_text(c), "_function_name(a, b) + long") == 1, "and typed along")
+    call open_doc("do i = 1, n" // nl // "    b(i) = 1", 2, 13)
+    call new_line_answered("end do\nx = 1\n")
+    call check(asked == 2, "asked ahead of the end of a block")
+    call answer("\nx = 1\n")
+    call look()
+    ok = complete_accept(c, d, ACCEPT_LINE, now + 1d0)
+    call doc_fit(d)
+    call look()
+    call check(buf_all_text(d%b) == "do i = 1, n" // nl // "    b(i) = 1" // nl // "end do", &
+        "the end of a block moves to its place")
+    call check(complete_text(c) == nl // "x = 1", "and the suggestion goes on")
     call open_doc("", 1, 1)
     call new_line_answered("a\nb\nc\nd\ne\nf\ng\nh\ni\nj\n")
     call check(complete_text(c) == "a" // nl // "b" // nl // "c" // nl // "d" // nl // "e" // nl // &
@@ -286,7 +311,7 @@ program test_complete
     call typed("a")
     call wait()
     call answer("b", logprob="-0.7")
-    call answer(" + c", logprob="-0.3")
+    call answer(" + c", logprob="-2.2")
     call answer("\n", logprob="-5")
     call wait()
     call wait()
@@ -295,7 +320,7 @@ program test_complete
     call typed("a")
     call wait()
     call answer("b", logprob="-0.7")
-    call answer(" + c", logprob="-0.5")
+    call answer(" + c", logprob="-2.4")
     call answer("\n", logprob="-0.1")
     call wait()
     call wait()
@@ -304,13 +329,49 @@ program test_complete
     call complete_now(c, now)
     call look()
     call check(complete_text(c) == "b + c" .and. closed == 1, "and shown on request, at once")
+    ! Of an unlikely line the words that are sure, all of it on request.
+    call open_doc("", 1, 1)
+    call typed("sub")
+    call wait()
+    call answer("rout", logprob="-0.1")
+    call answer("ine", logprob="-0.1")
+    call answer(" test", logprob="-3")
+    call answer("1", logprob="-0.1")
+    call answer("\n", logprob="-0.1")
+    call wait()
+    call wait()
+    call check(complete_text(c) == "routine" .and. asked == 1, "the sure beginning: " // complete_text(c))
+    call complete_now(c, now)
+    call look()
+    call check(complete_text(c) == "routine test1", "the whole line on request")
+    call open_doc("", 1, 1)
+    call typed("sub")
+    call wait()
+    call answer("rout", logprob="-0.1")
+    call answer("ines_of", logprob="-3")
+    call answer("\n", logprob="-0.1")
+    call wait()
+    call wait()
+    call check(complete_text(c) == "", "no half of a word")
+    call open_doc("", 1, 1)
+    call typed("sub")
+    call wait()
+    call answer("routine", logprob="-0.1")
+    call answer(" test", logprob="-3")
+    call answer("\n", logprob="-0.1")
+    call wait()
+    call wait()
+    ok = complete_accept(c, d, ACCEPT_LINE, now)
+    call look()
+    call check(ok .and. buf_all_text(d%b) == "subroutine" .and. asked == 2, "and on from there")
+
     call open_doc("", 1, 1)
     call doc_newline(d)
     call look()
     call wait()
     call answer("a", logprob="-0.1")
     call answer("\n", logprob="-0.1")
-    call answer("b", logprob="-3e0")
+    call answer("b", logprob="-4e0")
     call answer("\n", logprob="-0.1")
     call wait()
     call wait()
@@ -348,7 +409,7 @@ program test_complete
 
     ! Prose asks only on request, and the switch holds for its kind of text.
     call open_doc("", 1, 1)
-    d%name = "paper.tex"
+    d%name = "notes.rst"
     call typed("a")
     call wait()
     call check(asked == 0 .and. complete_state(c, d, now) == "AI on Ctrl+Space", "prose is quiet")
@@ -356,6 +417,12 @@ program test_complete
     call typed("b")
     call wait()
     call check(asked == 1 .and. complete_state(c, d, now) == "AI on", "until switched on")
+    call open_doc("", 1, 1)
+    d%name = "paper.tex"
+    call typed("a")
+    call wait()
+    call check(asked == 1 .and. field("input_prefix") == "% paper.tex" // nl // "a", &
+        "LaTeX is asked by itself, with the name of the file")
     d%name = "a.f90"
     call complete_toggle(c, d)
     call typed("c")

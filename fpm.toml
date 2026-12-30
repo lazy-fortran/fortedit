@@ -33,4 +33,5 @@ default = ["platform"]
 
 [dependencies]
 fortui = { git = "https://github.com/lazy-fortran/fortui.git", rev = "77dadb129614203adddfa76bc699756d71717a78" }
+fortfmt = { git = "https://github.com/lazy-fortran/fortfmt.git", rev = "9e670c8480a0cc95db6465150ce10ffa4eb02fa1" }
 fortstd = { git = "https://github.com/lazy-fortran/fortstd.git", rev = "3b6cf814f1329b4dd018ff0771aefa868ecb59e2" }

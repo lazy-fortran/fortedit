@@ -14,7 +14,9 @@ module fortedit_complete
         json_key_string, json_key_int, json_key_bool, json_to_string
     use fortstd_json_parse, only: json_extract_string
     use fortedit_buffer, only: buf_text, utf8_next
-    use fortedit_doc, only: doc_t, doc_insert, doc_has_selection
+    use fortedit_doc, only: doc_t, doc_insert, doc_has_selection, doc_is_formatted, &
+        text_behind
+    use fortedit_format, only: format_end
     use fortedit_context, only: context_t, context_search, context_update
     use fortedit_fortran, only: opens_block, closes_block
     implicit none
@@ -35,10 +37,16 @@ module fortedit_complete
     real, parameter :: SHOW_DELAY = 0.2
     ! Nobody reads a suggestion faster: a Tab that comes earlier indents.
     double precision, parameter :: READING_TIME = 0.25d0
-    ! Lines less likely than this are left out. Of 300 places in Fortran
-    ! sources and 240 calls of procedures from other files it hides 111 of 247
-    ! wrong and 12 of 293 right suggestions.
-    real, parameter :: LEAST_LOG_LIKELIHOOD = -1.1
+    ! Lines less likely than this are left out. Of 1192 suggestions of
+    ! Qwen2.5-Coder 14B in Fortran, C, Python and formulas it hides 195 of 466
+    ! that differ from the original and 16 of 726 that agree. At -1.1 it hid 99
+    ! that agree, among them most long lines.
+    real, parameter :: LEAST_LOG_LIKELIHOOD = -3.0
+    ! Of a line that is left out, the whole words at its beginning that are
+    ! together at least this likely are shown: 18 of 35 such lines have some,
+    ! 13 of them right.
+    real, parameter :: SURE_LOG_LIKELIHOOD = -0.5
+    integer, parameter :: LEAST_SURE = 3
     ! Lines before the cursor. The first line sent stays the same while it is
     ! between LINES_LEAST and LINES_MOST away and MOST_BEFORE bytes are enough:
     ! the server reads again everything behind the first difference to the
@@ -81,7 +89,7 @@ module fortedit_complete
         ! What the file uses from others.
         type(context_t) :: context
         ! The document at the last look.
-        integer :: doc = 0, version = -1, at(2) = 0, lines = 0, behind = 0
+        integer :: doc = 0, version = -1, at(2) = 0, lines = 0, behind = 0, lead = 0
     end type completion_t
 
 contains
@@ -162,11 +170,12 @@ contains
     end function automatic
 
     logical function is_prose(d)
+        !! LaTeX counts as code, for its formulas and commands.
         type(doc_t), intent(in) :: d
         integer :: k
         is_prose = d%markdown
         k = index(d%name, ".", back=.true.)
-        if (k > 0) is_prose = is_prose .or. any(d%name(k:) == [character(4) :: ".tex", ".rst", ".org"])
+        if (k > 0) is_prose = is_prose .or. any(d%name(k:) == [character(4) :: ".rst", ".org", ".txt"])
     end function is_prose
 
     subroutine complete_update(c, d, doc, now)
@@ -214,7 +223,7 @@ contains
             else
                 call ui_wake_after(real(c%due - now))
             end if
-        else if (c%complete .and. .not. c%has_ahead .and. .not. is_waiting(c) .and. &
+        else if (c%complete .and. .not. (c%has_ahead .or. c%doubtful) .and. .not. is_waiting(c) .and. &
             len(rest_of(c)) > 0 .and. now >= c%not_before) then
             if (len_trim(rest_of_line(d)) == 0) call ask(c, d, .true., now)
         end if
@@ -338,6 +347,7 @@ contains
         c%version = d%b%version
         c%at = d%cur
         c%lines = d%b%n
+        c%lead = lead_of(d%b%lines(d%cur(1))%s)
         c%behind = len(d%b%lines(d%cur(1))%s) - d%cur(2)
     end subroutine remember
 
@@ -347,18 +357,61 @@ contains
         type(completion_t), intent(inout) :: c
         type(doc_t), intent(in) :: d
         character(len=:), allocatable :: text, typed
+        integer :: at(2), moved
         along = .false.
         text = rest_of(c)
         if (len(text) == 0 .or. doc_has_selection(d)) return
-        if (d%cur(1) < c%at(1) .or. (d%cur(1) == c%at(1) .and. d%cur(2) <= c%at(2))) return
+        if (c%at(1) > d%b%n) return
+        ! The end of a block moves to the left as soon as it is typed.
+        at = c%at
+        moved = lead_of(d%b%lines(at(1))%s) - c%lead
+        if (moved < 0 .or. c%lead < at(2) - 1) at(2) = max(1, at(2) + moved)
+        if (d%cur(1) < at(1) .or. (d%cur(1) == at(1) .and. d%cur(2) <= at(2))) return
         if (d%b%n - c%lines /= d%cur(1) - c%at(1)) return
         if (len(d%b%lines(d%cur(1))%s) - d%cur(2) /= c%behind) return
-        if (c%at(2) > len(d%b%lines(c%at(1))%s) + 1) return
-        typed = buf_text(d%b, c%at(1), c%at(2), d%cur(1), d%cur(2))
+        if (at(2) > len(d%b%lines(at(1))%s) + 1) return
+        typed = buf_text(d%b, at(1), at(2), d%cur(1), d%cur(2))
         if (len(typed) > len(text)) return
         along = text(1:len(typed)) == typed
         if (along) c%used = c%used + len(typed)
     end function typed_along
+
+    pure integer function lead_of(line)
+        character(*), intent(in) :: line
+        lead_of = verify(line // "x", " " // TAB) - 1
+    end function lead_of
+
+    function formatted(c, d, text) result(new)
+        !! The suggestion as Fortran is formatted when typed, so that it stays as
+        !! shown when accepted and goes on when typed: too long lines broken,
+        !! the lines after the first one indented.
+        type(completion_t), intent(in) :: c
+        type(doc_t), intent(in) :: d
+        character(len=:), allocatable, intent(in) :: text
+        character(len=:), allocatable :: new
+        character(len=:), allocatable :: used, rest, before, lines
+        integer :: first, lead
+        logical :: ok
+        new = text
+        if (len_trim(text) == 0 .or. .not. doc_is_formatted(d)) return
+        if (len_trim(rest_of_line(d)) > 0) return
+        used = ""
+        rest = text
+        if (.not. c%for_ahead .and. c%used > 0) then
+            used = c%full(:c%used)
+            call text_behind(used, text, rest, ok, broken=.false.)
+            if (.not. ok) return
+        end if
+        before = buf_text(d%b, 1, 1, d%cur(1), d%cur(2))
+        if (c%for_ahead) before = before // rest_of(c)
+        first = d%cur(1)
+        call format_end(before // rest, first, lines, lead, ok, continue_open=.false.)
+        if (.not. ok) return
+        before = buf_text(d%b, first, 1, d%cur(1), d%cur(2))
+        if (c%for_ahead) before = before // rest_of(c)
+        call text_behind(before, lines, rest, ok, broken=.false.)
+        if (ok .and. len(rest) > 0) new = used // rest
+    end function formatted
 
     subroutine advance(c, now)
         !! The suggestion is used up: what was fetched ahead takes its place.
@@ -369,6 +422,7 @@ contains
         c%shown = .false.
         c%line_known = .false.
         c%wanted = .false.
+        c%doubtful = .false.
         c%show_at = now
         if (.not. c%accepted) c%show_at = now + c%delay
         if (c%has_ahead) then
@@ -415,6 +469,7 @@ contains
         whole = .not. is_waiting(c)
         call shape(c, d, text, whole, found, doubtful)
         if (whole) call net_stream_close(c%stream)
+        if (whole .or. found) text = formatted(c, d, text)
         if (.not. c%for_ahead) then
             c%full = text
             c%complete = whole
@@ -445,7 +500,8 @@ contains
     subroutine shape(c, d, text, whole, line_known, doubtful)
         !! The suggestion in the model's answer so far. `whole` becomes true
         !! with its end, `line_known` with the end of its first line, and
-        !! `doubtful` when that line is too unlikely to show.
+        !! `doubtful` when that line is too unlikely to show, at least beyond the
+        !! words `text` then has.
         type(completion_t), intent(in) :: c
         type(doc_t), intent(in) :: d
         character(len=:), allocatable, intent(out) :: text
@@ -476,7 +532,12 @@ contains
                     return
                 end if
             end if
-            base = verify(before // "x", " " // TAB) - 1
+            base = lead_of(before)
+            if (doc_is_formatted(d) .and. d%cur(1) > 1) then
+                ! Below the head of a block its end belongs to the suggestion.
+                if (opens_block(d%b%lines(d%cur(1) - 1)%s)) &
+                    base = min(base, lead_of(d%b%lines(d%cur(1) - 1)%s))
+            end if
             lines = 0
             do
                 ended = k > 0 .or. whole
@@ -494,6 +555,11 @@ contains
                     sum(c%likely(from:to)) < LEAST_LOG_LIKELIHOOD) then
                     doubtful = lines == 0
                     if (doubtful .and. .not. ended) exit
+                    if (doubtful) then
+                        k = sure_end(raw, c%likely, from, to)
+                        line_known = k > 0
+                        if (line_known) text = raw(:k)
+                    end if
                     whole = .true.
                     exit
                 end if
@@ -541,6 +607,26 @@ contains
             end do
         end associate
     end subroutine shape
+
+    pure integer function sure_end(raw, likely, from, to) result(last)
+        !! Last byte of the likely words that begin raw(from:to), 0 without any.
+        character(*), intent(in) :: raw
+        real, intent(in) :: likely(:)
+        integer, intent(in) :: from, to
+        real :: total
+        integer :: k
+        last = 0
+        total = likely(from)
+        do k = from, to - 1
+            if (total < SURE_LOG_LIKELIHOOD) exit
+            total = total + likely(k + 1)
+            if (is_word(raw(k:k)) .and. is_word(raw(k + 1:k + 1))) cycle
+            if (raw(k:k) /= " " .and. raw(k:k) /= TAB) last = k
+        end do
+        if (last > 0) then
+            if (len_trim(adjustl(raw(from:last))) < LEAST_SURE) last = 0
+        end if
+    end function sure_end
 
     pure logical function is_continued(line)
         character(*), intent(in) :: line
@@ -618,6 +704,7 @@ contains
         if (len(before) > MOST_BEFORE) before = before(utf8_next(before, &
             len(before) - MOST_BEFORE):)
         if (is_ahead) before = before // rest_of(c)
+        if (c%first_line == 1) before = name_comment(d%name) // before
         last = min(d%b%n, d%cur(1) + LINES_AFTER)
         behind = buf_text(d%b, d%cur(1), d%cur(2), last, len(d%b%lines(last)%s) + 1)
         if (len(behind) > MOST_AFTER) then
@@ -651,6 +738,30 @@ contains
         call net_stream_open(c%stream, c%url, body=json_to_string(jb))
         if (c%stream%status == NET_UNSUPPORTED) c%not_before = now + SERVER_PAUSE
     end subroutine ask
+
+    pure function name_comment(name) result(text)
+        !! The file name as a comment line. On the first lines of a file nothing
+        !! else tells the model the language.
+        character(*), intent(in) :: name
+        character(len=:), allocatable :: text
+        integer :: k
+        text = ""
+        k = index(name, ".", back=.true.)
+        if (k == 0) return
+        select case (name(k + 1:))
+        case ("f90", "F90", "f95", "f03", "f08", "f18")
+            text = "! "
+        case ("c", "h", "cpp", "hpp", "cc", "cu", "js", "ts", "go", "rs", "java")
+            text = "// "
+        case ("py", "sh", "jl", "toml", "yml", "yaml", "cmake")
+            text = "# "
+        case ("tex", "sty", "cls", "bib", "m")
+            text = "% "
+        case default
+            return
+        end select
+        text = text // name // NL
+    end function name_comment
 
     subroutine choose_first_line(c, d)
         type(completion_t), intent(inout) :: c

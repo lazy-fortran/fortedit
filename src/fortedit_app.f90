@@ -498,6 +498,14 @@ contains
             command = .true.
             return
         end if
+        ! As in other editors, but terminals send neither this one nor
+        ! Ctrl+Shift+I: there it is Ctrl+R. macOS types a character with Option.
+        if (iand(p%mods, MOD_ALT) /= 0 .and. .not. ctrl .and. (p%code == iachar("F") .or. &
+            (shift .and. c == iachar("f")) .or. (p%mac .and. p%code == 207))) then
+            call format_now()
+            command = .true.
+            return
+        end if
         if (.not. primary) return
         command = .true.
         select case (achar(c))
@@ -535,6 +543,10 @@ contains
             call complete_toggle(completion, docs(active))
         case ("k")
             if (shift) call edit(9)
+        case ("r")
+            call format_now()
+        case ("i")
+            if (shift) call format_now()
         case ("=", "+")
             font_size = min(40.0, font_size + 1.0)
         case ("-")
@@ -545,6 +557,13 @@ contains
             command = .false.
         end select
     end function command
+
+    subroutine format_now()
+        logical :: ok
+        call doc_format(docs(active), ok)
+        message = "Formatted"
+        if (.not. ok) message = "Not formatted: no free-form Fortran, or it cannot be read"
+    end subroutine format_now
 
     subroutine switch_tab(step)
         integer, intent(in) :: step
@@ -669,6 +688,7 @@ contains
                 confirm_close = .false.
                 confirm_quit = .false.
                 call doc_insert(d, utf8_encode(p%code))
+                call doc_fit(d)
             case (KEY_SPACE)
                 if (ctrl) call complete_now(completion, ui_time())
                 if (ctrl .or. iand(p%mods, MOD_META) /= 0) return
@@ -681,7 +701,10 @@ contains
                 call doc_delete_forward(d, word)
             case (KEY_TAB)
                 if (.not. shift) then
-                    if (complete_accept(completion, d, ACCEPT_LINE, ui_time())) return
+                    if (complete_accept(completion, d, ACCEPT_LINE, ui_time())) then
+                        call doc_fit(d)
+                        return
+                    end if
                 end if
                 call doc_indent(d, shift)
             case (KEY_ARROW_LEFT)
@@ -692,7 +715,10 @@ contains
                 end if
             case (KEY_ARROW_RIGHT)
                 if (word .and. .not. shift) then
-                    if (complete_accept(completion, d, ACCEPT_WORD, ui_time())) return
+                    if (complete_accept(completion, d, ACCEPT_WORD, ui_time())) then
+                        call doc_fit(d)
+                        return
+                    end if
                 end if
                 if (mac_cmd) then
                     call doc_move(d, MOVE_END, shift)

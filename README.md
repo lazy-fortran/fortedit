@@ -18,10 +18,10 @@ fed -t notes.md            # always in this terminal
 fed -g notes.md            # always in the window
 ```
 
-In a terminal on the desktop, `fed` opens the files as tabs of the running
-window, or starts one. In an ssh session, also inside tmux attached over ssh,
-and without a display, it edits in the terminal. "Open with" on the desktop
-opens the window. Closing the window keeps unsaved changes for the next start.
+`fed` edits in the terminal it runs in. When an editor window is open on the
+desktop, the files become tabs of it instead, except in an ssh session, also
+inside tmux attached over ssh. `fed -g` and "Open with" on the desktop start
+the window. Closing the window keeps unsaved changes for the next start.
 
 | Keys (Cmd for Ctrl on macOS) | |
 |---|---|
@@ -34,11 +34,26 @@ opens the window. Closing the window keeps unsaved changes for the next start.
 | Ctrl+X, Ctrl+C, Ctrl+V | cut, copy, paste (the whole line without a selection) |
 | Ctrl+A, Ctrl+L, Ctrl+D | select all, line, word |
 | Ctrl+Shift+K | delete line |
+| Ctrl+R (in the window also Alt+Shift+F, Ctrl+Shift+I) | format the Fortran file, or the selected lines |
 | Tab, Ctrl+Right (Option+Right on macOS), Esc | accept a line or a word of the suggestion, dismiss it |
 | Ctrl+Space (also on macOS) | ask for a suggestion |
 | Ctrl+E | suggestions by themselves on or off |
 | Ctrl+=, Ctrl+-, Ctrl+0 | text size in the window |
 | Ctrl+Q | quit; in the terminal with unsaved changes, press again to discard them |
+
+## Formatting
+
+Free-form Fortran is formatted while you type, by
+[fortfmt](https://github.com/lazy-fortran/fortfmt), with the indentation of the
+file (4 in a new one) and at most 88 characters in a line.
+
+- Enter formats the statement before the cursor and indents the new line. A
+  statement that cannot end there, such as `call f(a,`, gets its `&`.
+- A line that gets too long is broken with `&`, a comment at a blank.
+- `end`, `else`, `case` and `contains` move to their place as soon as they are
+  typed.
+- Suggestions are formatted the same way before they appear.
+- Other lines change only with Ctrl+R. Saving formats nothing.
 
 ## Suggestions
 
@@ -49,9 +64,10 @@ takes it, and typing the same letters keeps it.
   line at the beginning or the end of a block it is up to eight lines of that
   block, and each Tab takes one.
 - It appears 200 ms after the last key, and only if the model gives it a chance
-  of at least one in three. For a less likely one the status line changes from
-  `AI on` to `AI on Ctrl+Space`, and these keys show it.
-- In Markdown, LaTeX and plain text suggestions come only on Ctrl+Space.
+  of at least one in twenty. Of a less likely one only the words at its
+  beginning that are nearly certain appear. The status line then changes from
+  `AI on` to `AI on Ctrl+Space`, and these keys show all of it.
+- In Markdown and plain text suggestions come only on Ctrl+Space.
 - In Fortran the model also sees the types, constants and procedure headers the
   file uses from other modules of the project and of its fpm dependencies.
 - A Tab within 250 ms after a suggestion appeared on an empty line indents.
@@ -67,7 +83,7 @@ The suggestions come from a model on a
 for example
 
 ```sh
-llama-server -m Qwen3-Coder-30B-A3B-Instruct-UD-Q4_K_XL.gguf -c 32768 -b 8192 --port 8080
+llama-server -m Qwen2.5-Coder-14B.Q4_K_M.gguf -c 16384 -b 8192 --port 8080
 ```
 
 `-b 8192` matters: the server uses at most three quarters of it for the text
