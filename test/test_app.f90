@@ -72,6 +72,20 @@ program test_app
     call press(KEY_ENTER)
     call check(content(3) == content(1), "Enter again replaces it")
 
+    ! What another program wrote since is not overwritten without a question.
+    call sys_write_file(trim(files(3)), "from elsewhere", ok)
+    call chord("x", 0)
+    call chord("s", MOD_CTRL)
+    call check(content(3) == "from elsewhere", "a file changed elsewhere is not overwritten at once")
+    call chord("y", 0)
+    call chord("s", MOD_CTRL)
+    call check(content(3) == "from elsewhere", "another change is asked about again")
+    call chord("s", MOD_CTRL)
+    call check(index(content(3), "xy") > 0, "Ctrl+S again overwrites it")
+    call chord("z", 0)
+    call chord("s", MOD_CTRL)
+    call check(index(content(3), "xyz") > 0, "its own file is saved without a question")
+
     call ui_shutdown()
     if (failures > 0) error stop 1
     print '(a)', "app: all passed"
