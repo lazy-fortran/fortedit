@@ -47,6 +47,8 @@ Free-form Fortran is formatted while you type, by
 [fortfmt](https://github.com/lazy-fortran/fortfmt), with the indentation of the
 file (4 in a new one) and at most 88 characters in a line.
 
+- The first character of a statement puts its line in its column, whatever
+  blanks you typed before it.
 - Enter formats the statement before the cursor and indents the new line. A
   statement that cannot end there, such as `call f(a,`, gets its `&`.
 - A line that gets too long is broken with `&`, a comment at a blank.
@@ -73,7 +75,8 @@ takes it, and typing the same letters keeps it.
   stay out.
 - In Fortran the model also sees the types, constants and procedure headers the
   file uses from other modules of the project and of its fpm dependencies.
-- A Tab within 250 ms after a suggestion appeared on an empty line indents.
+- A Tab within 250 ms after a suggestion appeared on an empty line indents. In
+  Fortran it puts the cursor into the column of the next statement.
 
 | Setting | |
 |---|---|
