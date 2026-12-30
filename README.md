@@ -84,6 +84,9 @@ takes it, and typing the same letters keeps it.
 | `FED_COMPLETION_AUTO=off` | suggestions only on Ctrl+Space, until Ctrl+E |
 | `FED_COMPLETION_DELAY` | milliseconds without a key before one appears |
 
+Without a server at the default address the editor shows and asks nothing. It
+looks again at a key after ten seconds and on Ctrl+Space.
+
 The suggestions come from a model on a
 [llama.cpp](https://github.com/ggml-org/llama.cpp) server,
 for example
