@@ -407,16 +407,34 @@ program test_complete
     call look()
     call check(complete_state(c, d, now) == "AI: nothing", "the user learns of no answer")
 
-    ! Prose asks only on request, and the switch holds for its kind of text.
+    ! Prose is asked by itself too, and the switch holds for its kind of text.
     call open_doc("", 1, 1)
     d%name = "notes.rst"
     call typed("a")
     call wait()
-    call check(asked == 0 .and. complete_state(c, d, now) == "AI on Ctrl+Space", "prose is quiet")
+    call check(asked == 1 .and. complete_state(c, d, now) == "AI on", "prose goes on")
+    call answer(" field line is", logprob="-4")
+    call answer(" straight. Then", logprob="-3")
+    call wait()
+    call wait()
+    call check(complete_text(c) == " field line is straight.", "to the end of the sentence, though unlikely")
     call complete_toggle(c, d)
+    k = asked
     call typed("b")
     call wait()
-    call check(asked == 1 .and. complete_state(c, d, now) == "AI on", "until switched on")
+    call check(asked == k .and. complete_state(c, d, now) == "AI on Ctrl+Space", "until switched off")
+    ! In a fence of Markdown it is code, where the likelihood of the line counts.
+    call open_doc("```" // nl // "x", 2, 2)
+    d%name = "notes.md"
+    d%markdown = .true.
+    d%fortran = .false.
+    call typed(" ")
+    call wait()
+    call answer("= 1 and more", logprob="-4")
+    call answer("\n", logprob="-0.1")
+    call wait()
+    call wait()
+    call check(complete_text(c) == "", "code in Markdown stays strict")
     call open_doc("", 1, 1)
     d%name = "paper.tex"
     call typed("a")
