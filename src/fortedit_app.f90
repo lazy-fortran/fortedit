@@ -211,6 +211,7 @@ contains
         name = "Text"
         if (docs(active)%markdown) name = "Markdown"
         if (docs(active)%fortran) name = "Fortran"
+        if (docs(active)%latex) name = "LaTeX"
     end function language
 
     integer function column()
