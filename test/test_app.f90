@@ -13,7 +13,7 @@ program test_app
     character(len=1), parameter :: nl = achar(10)
     integer :: failures = 0, stat, k
     character(len=:), allocatable :: dir, many
-    character(len=512) :: files(2)
+    character(len=512) :: files(3)
     logical :: ok
 
     call ui_init("headless", 800, 600, "app", stat=stat)
@@ -21,10 +21,11 @@ program test_app
     dir = sys_cwd() // "/build/test-app"
     if (.not. sys_mkdir_p(dir)) error stop "no folder for the test"
     many = repeat("a line" // nl, 100)
-    files = [character(512) :: dir // "/one.txt", dir // "/two.txt"]
+    files = [character(512) :: dir // "/one.txt", dir // "/two.txt", &
+        dir // "/other.txt"]
     call sys_write_file(trim(files(1)), many, ok)
     call sys_write_file(trim(files(2)), "short", ok)
-    call app_init(files, dir, .false., .false.)
+    call app_init(files(:2), dir, .false., .false.)
     call frames()
 
     ! "Save as" was asked about the first file, not about the one clicked then.
@@ -57,6 +58,20 @@ program test_app
     call chord("s", MOD_CTRL)
     call check(index(content(1), "x") > 0, "the first file is still open with its change")
 
+    ! "Save as" asks before it replaces another file.
+    call sys_write_file(trim(files(3)), "other", ok)
+    call chord("S", MOD_CTRL + MOD_SHIFT)
+    call erase(len("one.txt"))
+    call write_text("other.txt")
+    call press(KEY_ENTER)
+    call check(content(3) == "other", "a file that exists is not replaced at once")
+    call write_text("x")
+    call erase(1)
+    call press(KEY_ENTER)
+    call check(content(3) == "other", "another key takes the question back")
+    call press(KEY_ENTER)
+    call check(content(3) == content(1), "Enter again replaces it")
+
     call ui_shutdown()
     if (failures > 0) error stop 1
     print '(a)', "app: all passed"
@@ -87,6 +102,22 @@ contains
         call ui_inject_press(KEY_NONE, iachar(letter), mods)
         call frames()
     end subroutine chord
+
+    subroutine write_text(letters)
+        character(*), intent(in) :: letters
+        integer :: i
+        do i = 1, len(letters)
+            call chord(letters(i:i), 0)
+        end do
+    end subroutine write_text
+
+    subroutine erase(n)
+        integer, intent(in) :: n
+        integer :: i
+        do i = 1, n
+            call press(KEY_BACKSPACE)
+        end do
+    end subroutine erase
 
     subroutine click_tab(n)
         !! The tabs are " one.txt " and " two.txt " with a cell between them,
