@@ -266,8 +266,17 @@ contains
         end if
         ndocs = ndocs + 1
         call move_doc(d, docs(ndocs))
-        active = ndocs
+        call show_tab(ndocs)
     end subroutine add_doc
+
+    subroutine show_tab(k)
+        !! What was asked about the tab before is not asked about this one.
+        integer, intent(in) :: k
+        if (k == active) return
+        active = k
+        prompt = P_NONE
+        confirm_close = .false.
+    end subroutine show_tab
 
     subroutine move_doc(from, to)
         type(doc_t), intent(inout) :: from, to
@@ -294,7 +303,7 @@ contains
         end if
         do k = 1, ndocs
             if (docs(k)%b%path == path) then
-                active = k
+                call show_tab(k)
                 return
             end if
         end do
@@ -787,7 +796,10 @@ contains
             ! Buttons and tabs act once, when the press ends where it began.
             if (row == 1 .and. ev%clicked .and. allocated(grid%tab_from)) then
                 do k = 1, min(ndocs, size(grid%tab_from))
-                    if (col >= grid%tab_from(k) .and. col <= grid%tab_to(k)) active = k
+                    if (col >= grid%tab_from(k) .and. col <= grid%tab_to(k)) then
+                        call show_tab(k)
+                        exit
+                    end if
                 end do
                 return
             end if
