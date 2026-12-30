@@ -616,6 +616,10 @@ contains
             if (modulo(i, 15) == 0 .and. i < 45) cells = cells // "|"
             if (iand(g%attr(i), CELL_CURSOR) /= 0) cursor = i
         end do
+        ! A terminal shows the cursor by the colour of its cell alone.
+        call block_cursor(g, p)
+        call check(count(g%bg == p%accent) == 1 .and. g%bg(max(1, cursor)) == p%accent .and. &
+            g%fg(max(1, cursor)) /= p%accent, "the cursor in a terminal")
     end subroutine draw
 
     subroutine check(ok, what)
