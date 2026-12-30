@@ -60,7 +60,7 @@ module fortedit_complete
     type :: completion_t
         logical :: on = .false.
         ! Suggestions without being asked, in code and in prose.
-        logical :: in_code = .true., in_prose = .false.
+        logical :: in_code = .true., in_prose = .true.
         real :: delay = SHOW_DELAY
         character(len=:), allocatable :: url
         ! The suggestion at the cursor, of which the user typed `used` bytes.
@@ -106,7 +106,7 @@ contains
         c%url = setting
         if (len(setting) == 0) c%url = COMPLETE_URL
         c%in_code = automatic /= "off"
-        c%in_prose = .false.
+        c%in_prose = c%in_code
         c%delay = SHOW_DELAY
         if (len(delay) > 0) then
             read(delay, *, iostat=stat) ms
@@ -178,6 +178,21 @@ contains
         k = index(d%name, ".", back=.true.)
         if (k > 0) is_prose = is_prose .or. any(d%name(k:) == [character(4) :: ".rst", ".org", ".txt"])
     end function is_prose
+
+    logical function goes_by_phrases(d)
+        !! LaTeX and prose, but not the code in a Markdown fence.
+        type(doc_t), intent(in) :: d
+        integer :: k
+        logical :: fenced
+        goes_by_phrases = d%latex .or. is_prose(d)
+        if (.not. d%markdown) return
+        fenced = .false.
+        do k = 1, d%cur(1) - 1
+            if (len(d%b%lines(k)%s) < 3) cycle
+            if (index("``` ~~~", d%b%lines(k)%s(:3)) > 0) fenced = .not. fenced
+        end do
+        if (fenced) goes_by_phrases = .false.
+    end function goes_by_phrases
 
     subroutine complete_update(c, d, doc, now)
         !! Once in every frame, after its input: follow the edits of document
@@ -511,12 +526,13 @@ contains
         character(len=*), parameter :: BLANKS = " " // TAB // CR
         character(len=:), allocatable :: rest, next, line
         integer :: from, to, k, lines, base
-        logical :: ended, known
+        logical :: ended, known, by_phrases
         text = ""
         line_known = .false.
         doubtful = .false.
         rest = rest_of_line(d)
         next = next_line(d)
+        by_phrases = goes_by_phrases(d)
         associate (raw => c%raw, before => d%b%lines(d%cur(1))%s(:d%cur(2) - 1))
             from = 1
             do
@@ -552,7 +568,7 @@ contains
                         exit
                     end if
                 end if
-                if (d%latex .and. lines == 0 .and. .not. (c%wanted .and. .not. c%for_ahead)) then
+                if (by_phrases .and. lines == 0 .and. .not. (c%wanted .and. .not. c%for_ahead)) then
                     call latex_end(raw, c%likely, from, to, ended, is_strict(c, d), latex_before(), &
                         k, known)
                     if (.not. known) exit
@@ -619,7 +635,7 @@ contains
                 k = index(raw(from:), NL)
             end do
         end associate
-        if (d%latex .and. from == 1 .and. len_trim(text) > 0) then
+        if (by_phrases .and. from == 1 .and. len_trim(text) > 0) then
             ! On an empty line the user has indented already.
             if (len_trim(latex_before()) == 0) text = text(verify(text, " "):)
         end if

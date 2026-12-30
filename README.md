@@ -67,10 +67,12 @@ takes it, and typing the same letters keeps it.
   of at least one in twenty. Of a less likely one only the words at its
   beginning that are nearly certain appear. The status line then changes from
   `AI on` to `AI on Ctrl+Space`, and these keys show all of it.
-- In LaTeX, text goes on to the end of a sentence or phrase, also when another
-  wording is as likely. Formulas go on in whole pieces, never within a group,
+- In LaTeX, Markdown and plain text, a thought goes on to the end of its sentence
+  or phrase, also when another wording is as likely. Formulas go on in whole pieces, never within a group,
   and invented keys of `\cite` and `\ref` stay out.
-- In Markdown and plain text suggestions come only on Ctrl+Space.
+- The model reads what stands before the cursor. A line such as
+  `% Plan: drift from grad B, then its size in a tokamak` above a paragraph
+  steers it, in Markdown `<!-- ... -->`.
 - In Fortran the model also sees the types, constants and procedure headers the
   file uses from other modules of the project and of its fpm dependencies.
 - A Tab within 250 ms after a suggestion appeared on an empty line indents.
