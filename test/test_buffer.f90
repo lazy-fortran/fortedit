@@ -137,10 +137,22 @@ contains
         call trip("a" // achar(13) // achar(10) // "b" // achar(13) // achar(10), "CRLF")
         call trip("a" // achar(13) // achar(10) // "b" // achar(10) // "c", "CRLF and LF")
         call trip("a" // achar(13) // achar(10) // "b" // achar(13), "CR at the end")
+        call check_failed_save_as()
         call trip("no newline at end", "without final newline")
         call trip("", "empty file")
         call trip("Grüße € 日本" // achar(10), "UTF-8")
     end subroutine round_trips
+
+    subroutine check_failed_save_as()
+        !! The buffer still belongs to its file when the other cannot be written.
+        type(buffer_t) :: b
+        logical :: ok
+        call buf_init(b, "text")
+        b%path = "kept.txt"
+        call buf_save(b, ok, "no-such-folder/other.txt")
+        call check(.not. ok, "no save into a missing folder")
+        call check(b%path == "kept.txt", "a failed save as keeps the path")
+    end subroutine check_failed_save_as
 
     subroutine trip(text, what)
         character(*), intent(in) :: text, what
