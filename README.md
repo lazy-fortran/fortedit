@@ -109,9 +109,9 @@ suggestions.
 ## Build and install
 
 ```sh
-make            # needs gfortran and fpm
-make test
-make install    # ~/.local/bin/fed, desktop entry or ~/Applications/fortedit.app
+fpm build        # needs gfortran
+fpm test
+sh install.sh    # ~/.local/bin/fed, desktop entry or ~/Applications/fortedit.app
 ```
 
 On Linux the window needs X11 or XWayland (libxcb, loaded at run time) and
