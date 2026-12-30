@@ -175,18 +175,31 @@ contains
         b%path = path
         call sys_read_file(path, text, ok, exists)
         if (.not. ok .or. .not. exists) return
-        b%crlf = index(text, achar(13) // achar(10)) > 0
+        b%crlf = only_crlf(text)
         b%replaying = .true.
         call set_text(b, text)
         b%replaying = .false.
         if (b%crlf) then
-            do k = 1, b%n
+            do k = 1, b%n - 1
                 n = len(b%lines(k)%s)
-                if (n == 0) cycle
-                if (b%lines(k)%s(n:n) == achar(13)) b%lines(k)%s = b%lines(k)%s(1:n - 1)
+                b%lines(k)%s = b%lines(k)%s(1:n - 1)
             end do
         end if
     end subroutine buf_load
+
+    pure logical function only_crlf(text)
+        !! Every line ends with CRLF. In a file with both kinds of line ends
+        !! the CR stays in its line, so that saving does not change the others.
+        character(*), intent(in) :: text
+        integer :: i
+        only_crlf = .false.
+        do i = 1, len(text)
+            if (text(i:i) /= achar(10)) cycle
+            only_crlf = i > 1
+            if (only_crlf) only_crlf = text(i - 1:i - 1) == achar(13)
+            if (.not. only_crlf) return
+        end do
+    end function only_crlf
 
     subroutine buf_save(b, ok, path)
         !! Write the buffer to its path (or `path`, which it then takes).

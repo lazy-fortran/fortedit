@@ -135,6 +135,8 @@ contains
         !! Files come back byte for byte: LF, CRLF, without final newline.
         call trip("a" // achar(10) // "b" // achar(10), "LF with final newline")
         call trip("a" // achar(13) // achar(10) // "b" // achar(13) // achar(10), "CRLF")
+        call trip("a" // achar(13) // achar(10) // "b" // achar(10) // "c", "CRLF and LF")
+        call trip("a" // achar(13) // achar(10) // "b" // achar(13), "CR at the end")
         call trip("no newline at end", "without final newline")
         call trip("", "empty file")
         call trip("Grüße € 日本" // achar(10), "UTF-8")
