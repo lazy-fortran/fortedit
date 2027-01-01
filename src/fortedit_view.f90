@@ -24,6 +24,15 @@ module fortedit_view
         integer :: cls_attr(0:MD_CLASSES - 1)
     end type palette_t
 
+    type :: shown_t
+        !! A line that the rows from here on show, one without cursor, selection
+        !! and matches. While it stays the same they need no second look.
+        integer :: rows = 0 ! 0: none
+        integer :: line = 0, language = 0
+        type(md_state_t) :: before
+        character(len=:), allocatable :: text
+    end type shown_t
+
     type :: grid_t
         !! Cells row by row from the top, and which line and segment each
         !! screen row shows (0 for rows below the text).
@@ -33,6 +42,9 @@ module fortedit_view
         ! Columns where each tab's label starts and ends on the tab bar, and
         ! each button on the status line.
         integer, allocatable :: tab_from(:), tab_to(:), button_from(:), button_to(:)
+        type(shown_t), allocatable, private :: shown(:) ! by the first row
+        type(palette_t), private :: pal ! its colours
+        integer, private :: gutter = 0
     end type grid_t
 
 contains
@@ -127,10 +139,17 @@ contains
     end function palette_for
 
     subroutine grid_alloc(g, cols, rows, p)
+        !! A grid of this size. One that has it already keeps its cells, which
+        !! draw_bar and draw_text then replace.
         type(grid_t), intent(inout) :: g
         integer, intent(in) :: cols, rows
         type(palette_t), intent(in) :: p
-        if (allocated(g%cp)) deallocate(g%cp, g%fg, g%bg, g%attr, g%row_line, g%row_seg)
+        if (allocated(g%cp)) then
+            if (g%cols == cols .and. size(g%cp) == cols * rows) return
+            deallocate(g%cp, g%fg, g%bg, g%attr, g%row_line, g%row_seg, g%shown)
+        end if
+        allocate(g%shown(rows))
+        g%pal = p
         g%cols = cols
         g%rows = rows
         allocate(g%cp(cols * rows), g%fg(cols * rows), g%bg(cols * rows), g%attr(cols * rows))
@@ -213,7 +232,8 @@ contains
         logical :: in_sel, cursor_line
         integer(int32) :: bg
         character(len=:), allocatable :: num, hay, needle, s
-        logical :: fold
+        logical :: fold, is_plain
+        integer :: language, first_row
 
         gw = gutter_width(d%b%n)
         w = max(1, g%cols - gw)
@@ -229,14 +249,29 @@ contains
         l = d%top(1)
         seg = d%top(2)
         row = row0
+        if (g%gutter /= gw .or. .not. same_colours(g%pal, p)) g%shown%rows = 0
+        g%gutter = gw
+        g%pal = p
+        language = merge(1, 0, d%markdown) + merge(2, 0, d%latex) + merge(4, 0, d%fortran) + merge(8, 0, d%fixed_form)
         do while (row < row0 + nrows)
             if (l > d%b%n) then
+                g%shown(row)%rows = 0
                 call fill_row(g, row, p%bg, p%fg)
                 g%row_line(row) = 0
                 g%row_seg(row) = 0
                 row = row + 1
                 cycle
             end if
+            is_plain = seg == 1 .and. l /= d%cur(1) .and. len(needle) == 0 .and. &
+                (all(lo == hi) .or. l < lo(1) .or. l > hi(1))
+            if (is_plain) then
+                if (is_shown()) then
+                    row = row + g%shown(row)%rows
+                    l = l + 1
+                    cycle
+                end if
+            end if
+            first_row = row
             block
                 s = d%b%lines(l)%s
                 allocate(cls(max(1, len(s))))
@@ -288,6 +323,7 @@ contains
                 do while (seg <= n .and. row < row0 + nrows)
                     bg = p%bg
                     if (cursor_line .and. .not. doc_has_selection(d)) bg = p%line_bg
+                    g%shown(row)%rows = 0
                     call fill_row(g, row, bg, p%fg)
                     g%row_line(row) = l
                     g%row_seg(row) = min(seg, real_rows)
@@ -331,11 +367,40 @@ contains
                 end do
                 deallocate(cls)
                 if (cursor_line) call ghost_rows()
+                if (is_plain .and. seg > n) then ! all of it
+                    associate (kept => g%shown(first_row))
+                        kept%rows = n
+                        kept%line = l
+                        kept%language = language
+                        kept%before = state_before()
+                        kept%text = s
+                    end associate
+                end if
             end block
             l = l + 1
             seg = 1
         end do
     contains
+        logical function is_shown()
+            !! Line l, a plain one, is what the rows from `row` on show already.
+            type(md_state_t) :: before
+            is_shown = .false.
+            associate (kept => g%shown(row))
+                if (kept%rows == 0 .or. kept%line /= l .or. kept%language /= language) return
+                if (row + kept%rows > row0 + nrows) return
+                if (len(kept%text) /= len(d%b%lines(l)%s)) return
+                before = state_before()
+                if (kept%before%kind /= before%kind .or. kept%before%fence /= before%fence .or. &
+                    kept%before%fence_len /= before%fence_len) return
+                is_shown = kept%text == d%b%lines(l)%s
+            end associate
+        end function is_shown
+
+        function state_before() result(before)
+            type(md_state_t) :: before
+            if (d%markdown .or. d%latex) before = d%states(l)
+        end function state_before
+
         subroutine cell(k, cp, cw, c, in_sel, line_bg)
             integer, intent(in) :: k, cp, cw, c
             logical, intent(in) :: in_sel
@@ -392,6 +457,7 @@ contains
             if (a == 1) return
             do while (row < row0 + nrows)
                 b = index(ghost(a:), achar(10))
+                g%shown(row)%rows = 0
                 call fill_row(g, row, p%bg, p%ghost_fg)
                 g%row_line(row) = l
                 g%row_seg(row) = real_rows
@@ -406,6 +472,13 @@ contains
             end do
         end subroutine ghost_rows
     end subroutine draw_text
+
+    pure logical function same_colours(a, b)
+        type(palette_t), intent(in) :: a, b
+        !! Of plain lines.
+        same_colours = a%bg == b%bg .and. a%fg == b%fg .and. a%gutter == b%gutter .and. &
+            all(a%cls_fg == b%cls_fg) .and. all(a%cls_attr == b%cls_attr)
+    end function same_colours
 
     subroutine block_cursor(g, p)
         !! For a terminal, which has no bar between cells: the cell of the cursor
@@ -464,6 +537,7 @@ contains
         character(*), intent(in), optional :: tabs(:), buttons(:)
         integer, intent(in), optional :: active
         integer :: k, col, wl, wb
+        g%shown(row)%rows = 0
         if (present(tabs)) then
             call fill_row(g, row, p%tab_bg, p%tab_fg)
             if (allocated(g%tab_from)) deallocate(g%tab_from, g%tab_to)
